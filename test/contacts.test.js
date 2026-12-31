@@ -1,0 +1,25 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { Confirmations } from '../src/confirm.js';
+import { contactTools } from '../src/tools/contacts.js';
+
+test('contactos: busca por nombre y extrae teléfono y correo', async () => {
+  const card = 'BEGIN:VCARD\r\nFN:Ana Prueba\r\nitem1.TEL;TYPE=CELL:+34 600000000\r\nEMAIL:ana@example.com\r\nEND:VCARD';
+  let sent;
+  const fetchFn = async (_u, o) => { sent = o.body; return new Response(card); };
+  const [tool] = contactTools({ nextcloud: { url: 'http://nc', user: 'u', password: 'p' } }, { fetchFn });
+  assert.equal(await tool.run({ name: 'Ana <x>' }), 'Ana Prueba | tel: +34 600000000 | correo: ana@example.com');
+  assert.ok(!sent.includes('<x>'));
+});
+
+test('llamada: no marca hasta confirmar y el número sale de la libreta', async () => {
+  const card = 'BEGIN:VCARD\r\nFN:Mamá\r\nTEL:+34 600 00 00 00\r\nEND:VCARD';
+  const dialed = [];
+  const confirmations = new Confirmations();
+  const [, call] = contactTools({ nextcloud: { url: 'http://nc', user: 'u', password: 'p' } },
+    { fetchFn: async () => new Response(card), confirmations, dial: (n) => dialed.push(n) });
+  assert.match((await call.run({ name: 'mamá' })).final, /¿Llamo a Mamá/);
+  assert.deepEqual(dialed, []);
+  await confirmations.fromText('Confirmo');
+  assert.deepEqual(dialed, ['+34600000000']);
+});

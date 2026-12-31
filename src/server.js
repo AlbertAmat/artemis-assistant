@@ -1,0 +1,193 @@
+import http from 'node:http';
+import { readFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { pathToFileURL } from 'node:url';
+import { join } from 'node:path';
+import { createVault } from './crypto.js';
+import { createAudit } from './audit.js';
+import { createAuth } from './auth.js';
+import { startEngines } from './voice/engines.js';
+import { LANGUAGES } from './voice/voices.js';
+import { createSettings } from './settings.js';
+import { Confirmations, safeEqual } from './confirm.js';
+import { createAgent } from './agent.js';
+import { jellyfinTools } from './tools/jellyfin.js';
+import { qbittorrentTools } from './tools/qbittorrent.js';
+import { nextcloudTools } from './tools/nextcloud.js';
+import { vaultisseTools } from './tools/vaultisse.js';
+import { plexTools } from './tools/plex.js';
+import { arrTools } from './tools/arr.js';
+import { uptimeKumaTools } from './tools/uptimekuma.js';
+import { homeAssistantTools } from './tools/homeassistant.js';
+import { genericTools } from './tools/generic.js';
+import { contactTools } from './tools/contacts.js';
+import { mailTools } from './tools/mail.js';
+import { systemTools } from './tools/system.js';
+import { reminderTools, newsTools, fileTools, briefingTool } from './tools/extras.js';
+import { createStore } from './store.js';
+import { createSatellite } from './voice/satellite.js';
+import { createJobs } from './jobs.js';
+import { createAudio } from './audio.js';
+import { createButtons } from './buttons.js';
+
+const asset = (name, type) => [type, readFileSync(new URL(`./web/${name}`, import.meta.url))];
+const STATIC = {
+  '/': asset('index.html', 'text/html; charset=utf-8'),
+  '/app.js': asset('app.js', 'text/javascript; charset=utf-8'),
+};
+
+export function createServer(settings, { fetchFn = fetch, stateFile, logFile, vault, setupCode, tickMs = 30000, bridge, engines } = {}) {
+  const confirmations = new Confirmations();
+  const store = createStore(stateFile, vault);
+  const audit = createAudit(logFile, vault);
+  const auth = createAuth(store, { setupCode });
+  let handle, config, satellite, tick;
+  const audio = createAudio(() => config.publicUrl);
+  const echoKey = () => {
+    if (!store.get('echoKey')) store.set('echoKey', randomBytes(32).toString('base64'));
+    return store.get('echoKey');
+  };
+
+  function apply() {
+    config = settings.config();
+    engines?.update(config.speech);
+    const deps = { fetchFn, confirmations, store, dial: (number, line) => satellite.dial(number, line) };
+    const qbit = qbittorrentTools(config, deps);
+    const tools = [jellyfinTools, nextcloudTools, contactTools, vaultisseTools, mailTools, systemTools, reminderTools, newsTools, fileTools,
+      plexTools, arrTools, uptimeKumaTools, homeAssistantTools, genericTools]
+      .flatMap((f) => f(config, deps)).concat(qbit);
+    tools.push(...briefingTool(tools));
+    confirmations.pending = null; // no ejecutar nada pedido con la configuración anterior
+    handle = createAgent({ config, tools, confirmations, fetchFn, audit });
+    satellite?.stop();
+    let press;
+    satellite = createSatellite(config.voice, config.voice.echo ? echoKey() : '', {
+      handle: (text) => handle(text, { source: 'voz' }),
+      publish: audio.publish,
+      button: (type) => press(type),
+      // Sigue escuchando sin palabra clave si ha preguntado algo o hay algo por confirmar.
+      followUp: (answer) => answer.trim().endsWith('?') || Boolean(confirmations.current() && !confirmations.current().phoneOnly),
+      error: (err) => audit.add({ source: 'voz', text: '(audio)', error: err.message }),
+    }, bridge && { start: bridge });
+    satellite.wanted = config.voice.wakeWord;
+    press = createButtons({ buttons: config.buttons, confirmations, handle, say: satellite.say, audit });
+    tick = createJobs({ config, store, qbit: qbit.completed, say: satellite.say, audit, fetchFn });
+  }
+  apply();
+
+  // Cualquier respuesta HTTP cuenta como alcanzable; no valida credenciales.
+  const testConnections = () => Promise.all(
+    Object.entries({ Ollama: config.ollama, Jellyfin: config.jellyfin, qBittorrent: config.qbit, Nextcloud: config.nextcloud, ntfy: config.ntfy, Vaultisse: config.vaultisse,
+      Plex: config.plex, Sonarr: config.sonarr, Radarr: config.radarr, 'Uptime Kuma': config.uptimeKuma, 'Home Assistant': config.homeAssistant })
+      .filter(([, service]) => service.url)
+      .map(async ([name, { url }]) => {
+        try {
+          const res = await fetchFn(url, { signal: AbortSignal.timeout(5000) });
+          return `${name}: responding (HTTP ${res.status})`;
+        } catch {
+          return `${name}: NOT responding`;
+        }
+      }));
+
+  const server = http.createServer(async (req, res) => {
+    const send = (status, body) => res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(body));
+    try {
+      if (req.method === 'GET' && Object.hasOwn(STATIC, req.url)) {
+        const [type, content] = STATIC[req.url];
+        return res.writeHead(200, {
+          'Content-Type': type, 'X-Content-Type-Options': 'nosniff',
+          'Content-Security-Policy': "default-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'",
+        }).end(content);
+      }
+      const button = req.url.match(/^\/confirm\/([\w-]+)\/(accept|reject)$/);
+      if (req.method === 'POST' && button) {
+        const answer = await confirmations.fromButton(button[1], req.headers['x-confirm-token'], button[2] === 'accept');
+        if (answer) audit.add({ source: 'móvil', text: button[2] === 'accept' ? 'confirmar' : 'cancelar', answer });
+        return answer ? send(200, { answer }) : send(404, { error: 'expired or not valid' });
+      }
+      // Lo llama el script de copias al terminar: su token no da acceso a nada más.
+      const beat = req.url.match(/^\/heartbeat\/([\w-]{1,40})$/);
+      if (req.method === 'POST' && beat) {
+        if (!config.heartbeatToken || !safeEqual(req.headers.authorization, `Bearer ${config.heartbeatToken}`)) return send(401, { error: 'unauthorized' });
+        store.set('beats', { ...store.get('beats', {}), [beat[1]]: Date.now() });
+        return send(200, { ok: true });
+      }
+      const clip = req.method === 'GET' && req.url.match(/^\/audio\/([0-9a-f]{32})\.wav$/);
+      if (clip) {
+        const data = audio.get(clip[1]);
+        return data ? res.writeHead(200, { 'Content-Type': 'audio/wav', 'Content-Length': data.length }).end(data) : send(404, { error: 'not found' });
+      }
+      if (req.method === 'GET' && req.url === '/api/status') return send(200, { setup: auth.needsSetup() });
+      // Las peticiones del navegador deben venir de esta misma web (CSRF).
+      if (req.method === 'POST' && req.headers.origin && new URL(req.headers.origin).host !== req.headers.host) {
+        return send(403, { error: 'origin not allowed' });
+      }
+      let raw = '';
+      for await (const chunk of req) {
+        raw += chunk;
+        if (raw.length > 50000) return send(413, { error: 'too large' });
+      }
+      const route = `${req.method} ${req.url}`;
+      const cookie = (id, age) => res.setHeader('Set-Cookie', `session=${id}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${age}`);
+
+      if (route === 'POST /api/setup' || route === 'POST /api/login') {
+        const setup = route.endsWith('setup');
+        let id;
+        try { id = await auth[setup ? 'setup' : 'login'](JSON.parse(raw)); }
+        catch (err) { return send(400, { error: err.message }); }
+        audit.add({ source: 'login', text: id ? 'signed in' : 'failed attempt' });
+        if (!id) return send(401, { error: 'wrong details or too many attempts (wait 15 min)' });
+        cookie(id, 43200);
+        return send(200, { ok: true });
+      }
+
+      const session = req.headers.cookie?.match(/(?:^|;\s*)session=([0-9a-f]{64})/)?.[1];
+      if (!auth.valid(session)) return send(401, { error: 'please sign in' });
+      if (route === 'POST /api/logout') { auth.logout(session); cookie('', 0); return send(200, { ok: true }); }
+      if (route === 'GET /api/settings') return send(200, settings.view());
+      if (route === 'GET /api/log') return send(200, audit.list());
+      if (route === 'GET /api/voices') return send(200, LANGUAGES);
+      if (route === 'GET /api/echo') return send(200, satellite.status);
+      if (route === 'POST /api/echo/sip') {
+        try { satellite.sip(config.sip); }
+        catch (err) { return send(400, { error: err.message }); }
+        audit.add({ source: 'web', text: 'SIP account sent to Echo' });
+        return send(200, { ok: true });
+      }
+      if (route === 'POST /api/settings') {
+        try { settings.update(JSON.parse(raw)); }
+        catch (err) { return send(400, { error: err.message }); }
+        audit.add({ source: 'web', text: 'settings changed' });
+        apply();
+        return send(200, { ok: true });
+      }
+      if (route === 'POST /api/test') return send(200, await testConnections());
+      if (route !== 'POST /api/chat') return send(404, { error: 'not found' });
+      const { text } = JSON.parse(raw);
+      if (typeof text !== 'string' || !text.trim()) return send(400, { error: 'missing "text"' });
+      send(200, { answer: await handle(text) });
+    } catch (err) {
+      console.error(err.message);
+      send(500, { error: 'internal error' });
+    }
+  });
+  const timer = setInterval(() => tick(), tickMs);
+  server.on('close', () => { clearInterval(timer); satellite.stop(); });
+  return server;
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const env = process.env;
+  const dir = env.DATA_DIR || '/data';
+  const master = env.MASTER_KEY_FILE ? readFileSync(env.MASTER_KEY_FILE, 'utf8').trim() : env.MASTER_KEY;
+  const vault = createVault(master, join(dir, 'salt'));
+  // Por defecto, voz dentro del propio contenedor.
+  const defaults = env.EMBEDDED_VOICE === 'true' ? { WHISPER_ADDRESS: '127.0.0.1:10300', PIPER_ADDRESS: '127.0.0.1:10200' } : {};
+  const settings = createSettings({ TZ: env.TZ, PIPER_VOICE: env.PIPER_VOICE, ...defaults }, join(dir, 'config.enc'), vault);
+  const setupCode = randomBytes(6).toString('hex');
+  const options = { vault, setupCode, stateFile: join(dir, 'state.enc'), logFile: join(dir, 'log.enc') };
+  if (createStore(options.stateFile, vault).get('user') === undefined) console.log(`Código de primer acceso: ${setupCode}`);
+  if (env.EMBEDDED_VOICE === 'true') options.engines = startEngines(env);
+  const port = Number(env.PORT) || 8787;
+  createServer(settings, options).listen(port, () => console.log(`Asistente en :${port}`));
+}

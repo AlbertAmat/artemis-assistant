@@ -1,0 +1,13 @@
+FROM node:22-bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-venv && rm -rf /var/lib/apt/lists/* \
+ && python3 -m venv /opt/voz && /opt/voz/bin/pip install --no-cache-dir wyoming-faster-whisper wyoming-piper aioesphomeapi==46.37.0
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev
+COPY src ./src
+RUN mkdir /data && chown node:node /data
+ENV PATH=/opt/voz/bin:$PATH DATA_DIR=/data EMBEDDED_VOICE=true TZ=Europe/Madrid
+USER node
+VOLUME /data
+EXPOSE 8787
+CMD ["node", "src/server.js"]

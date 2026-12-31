@@ -1,0 +1,139 @@
+import { spawn } from 'node:child_process';
+import { createInterface } from 'node:readline';
+import { fileURLToPath } from 'node:url';
+import { encode, exchange, parseAddress } from './wyoming.js';
+import { createVad } from './vad.js';
+
+const MIC = { rate: 16000, width: 2, channels: 1 };
+
+export function wav(pcm, { rate, width, channels }) {
+  const h = Buffer.alloc(44);
+  h.write('RIFF', 0); h.writeUInt32LE(36 + pcm.length, 4); h.write('WAVEfmt ', 8);
+  h.writeUInt32LE(16, 16); h.writeUInt16LE(1, 20); h.writeUInt16LE(channels, 22); h.writeUInt32LE(rate, 24);
+  h.writeUInt32LE(rate * width * channels, 28); h.writeUInt16LE(width * channels, 32); h.writeUInt16LE(width * 8, 34);
+  h.write('data', 36); h.writeUInt32LE(pcm.length, 40);
+  return Buffer.concat([h, pcm]);
+}
+
+const startBridge = () => spawn('python', [fileURLToPath(new URL('./bridge.py', import.meta.url))], {
+  stdio: ['pipe', 'pipe', 'inherit'], env: { PATH: process.env.PATH, HOME: '/tmp' }, // sin la clave maestra
+});
+
+/**
+ * voice: direcciones; hooks: handle(texto), publish(wav) -> URL, button(tipo), followUp() -> bool.
+ */
+export function createSatellite(voice, key, hooks, { log = console, start = startBridge } = {}) {
+  let child, retry, stopped = false, turn = null, generation = 0;
+  const status = { connected: false, wakeWords: [], active: [], error: '' };
+  const send = (message) => child?.stdin.writable && child.stdin.write(`${JSON.stringify(message)}\n`);
+  const event = (type, data) => send({ cmd: 'event', type: `VOICE_ASSISTANT_${type}`, data });
+
+  async function transcribe(audio) {
+    const events = [encode('transcribe', { language: voice.language ?? 'es' }), encode('audio-start', MIC)];
+    for (let i = 0; i < audio.length; i += 2048) events.push(encode('audio-chunk', MIC, audio.subarray(i, i + 2048)));
+    events.push(encode('audio-stop'));
+    const out = await exchange(voice.whisper, 10300, events, (e) => e.type === 'transcript');
+    return out.at(-1).data.text?.trim() ?? '';
+  }
+
+  /** Sintetiza con Piper y devuelve la URL que el Echo descargará. */
+  async function speech(text) {
+    const out = await exchange(voice.piper, 10200, [encode('synthesize', { text })], (e) => e.type === 'audio-stop');
+    const chunks = out.filter((e) => e.type === 'audio-chunk');
+    if (!chunks.length) throw new Error('Piper no ha devuelto audio');
+    return hooks.publish(wav(Buffer.concat(chunks.map((c) => c.payload)), { width: 2, channels: 1, rate: 22050, ...chunks[0].data }));
+  }
+
+  function fail(code, message = code) {
+    event('ERROR', { code, message });
+    event('RUN_END');
+  }
+
+  async function finish(audio, run) {
+    const current = () => run === generation; // cancelado o sustituido por otra petición
+    event('STT_VAD_END');
+    try {
+      const text = await transcribe(audio);
+      if (!current()) return;
+      if (!text) return fail('stt-no-text-recognized');
+      event('STT_END', { text });
+      const answer = await hooks.handle(text);
+      if (!current()) return;
+      const url = await speech(answer);
+      if (!current()) return;
+      event('INTENT_END', { conversation_id: 'asistente', continue_conversation: hooks.followUp(answer) ? '1' : '0' });
+      event('TTS_START', { text: answer });
+      event('TTS_END', { url });
+      event('RUN_END');
+    } catch (err) {
+      log.error(`voz: ${err.message}`);
+      hooks.error(err);
+      if (current()) fail('asistente', 'error');
+    }
+  }
+
+  function onMessage(m) {
+    if (m.ev === 'connected') Object.assign(status, { connected: true, wakeWords: m.wake_words, active: m.active, canCall: m.can_call, error: '' });
+    if (m.ev === 'connected' && api.wanted && m.wake_words.some((w) => w.id === api.wanted)) {
+      send({ cmd: 'wake_word', id: api.wanted });
+      status.active = [api.wanted];
+    }
+    if (m.ev === 'disconnected') { status.connected = false; turn = null; generation++; }
+    if (m.ev === 'error') { status.error = m.message; log.error(m.message); }
+    if (m.ev === 'button') hooks.button(m.type);
+    if (m.ev === 'start') {
+      generation++;
+      turn = { chunks: [], vad: createVad({ threshold: voice.threshold }) };
+      event('RUN_START');
+      event('STT_START');
+    }
+    if (m.ev === 'stop' && m.abort) { turn = null; generation++; }
+    if (m.ev !== 'audio' || !turn) return;
+    const pcm = Buffer.from(m.data, 'base64');
+    turn.chunks.push(pcm);
+    const state = turn.vad(pcm);
+    if (state === 'listening') return;
+    const audio = Buffer.concat(turn.chunks);
+    turn = null;
+    if (state === 'done') finish(audio, generation);
+    else fail('stt-no-text-recognized');
+  }
+
+  function launch() {
+    child = start();
+    const { host, port } = parseAddress(voice.echo, 6053);
+    child.stdin.on('error', () => {});
+    send({ host, port, key });
+    createInterface({ input: child.stdout }).on('line', (line) => {
+      try { onMessage(JSON.parse(line)); } catch (err) { log.error(`voz: ${err.message}`); }
+    });
+    child.on('error', (err) => log.error(`voz: ${err.message}`));
+    child.on('close', () => {
+      status.connected = false;
+      if (!stopped) retry = setTimeout(launch, 5000);
+    });
+  }
+
+  if (voice.echo && voice.whisper && voice.piper) launch();
+  const api = {
+    status,
+    async say(text) {
+      if (!status.connected) return;
+      try { send({ cmd: 'announce', url: await speech(text), text }); }
+      catch (err) { log.error(`voz: ${err.message}`); }
+    },
+    /** Deja en el Echo la cuenta SIP (usuario vacío = cerrar sesión). */
+    sip({ server, username, password, transport }) {
+      if (!status.connected || !status.canCall) throw new Error('The Echo is not connected');
+      send({ cmd: 'sip', account: { server: server ?? '', username: username ?? '', password: password ?? '', auth_id: '', outbound_proxy: '', transport: transport ?? '' } });
+    },
+    dial(number, line) {
+      if (!status.connected || !status.canCall) throw new Error('El Echo no está conectado');
+      // *1 / *2 eligen móvil en la centralita propia (ver README).
+      send({ cmd: 'dial', number: ({ mio: '*1', servidor: '*2' }[line] ?? '') + number.replace(/^(\+|00)34/, '').replace(/^\+/, '00') });
+    },
+    setWakeWord: (id) => send({ cmd: 'wake_word', id }),
+    stop() { stopped = true; clearTimeout(retry); child?.stdin.end(); child?.kill(); },
+  };
+  return api;
+}
