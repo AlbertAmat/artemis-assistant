@@ -284,7 +284,7 @@ async function single(said, { tools, timeZone, actions, now, memory }) {
     actions.push({ tool: tool.name, args: JSON.stringify(args).slice(0, 500), ok });
     if (result.final) {
       // Si pregunta cuál, la siguiente frase puede ser solo la respuesta.
-      if (/¿(?:A cu[aá]l llamo|Cu[aá]l)\?$/.test(result.final)) memory.ask = { tool, args, at: now };
+      if (/¿(?:A cu[aá]l llamo|Cu[aá]l)\?$|con el del servidor\?$/.test(result.final)) memory.ask = { tool, args, at: now, line: result.final.endsWith('servidor?') };
       else if (tool.name === 'home_control' && result.final.startsWith('Hecho')) memory.device = { name: args.name, all: args.all };
       return result.final;
     }
@@ -320,7 +320,12 @@ async function single(said, { tools, timeZone, actions, now, memory }) {
     return answers.join('\n');
   }
 
-  if (asked) {
+  if (asked?.line) {
+    // Solo vale decir cuál de los dos; la llamada sigue pidiendo confirmación.
+    const line = /servidor|server/.test(flat) ? 'servidor' : /\b(?:mio|meu|mi|mine|my)\b/.test(flat) ? 'mio' : null;
+    if (line) return run(asked.tool, { ...asked.args, line });
+    if (/^(?:cancela(?:r)?|cancel|no|ninguno)$/.test(flat)) return 'Vale.';
+  } else if (asked) {
     const answer = said.replace(/^(?:(?:el|la|a|al)(?: de)?(?: la| el)? |del |de la )/i, '');
     // En casa se añade a lo ya dicho; en contactos, la respuesta es el nombre.
     const name = asked.tool.name === 'home_control' ? `${asked.args.name} ${answer}` : answer;

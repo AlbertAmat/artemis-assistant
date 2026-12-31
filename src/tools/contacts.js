@@ -3,7 +3,7 @@ import { request } from '../http.js';
 const xml = (s) => String(s).replace(/[<>&'"]/g, (c) => `&#${c.charCodeAt(0)};`);
 const decode = (s) => s.replace(/&#13;/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
 
-export function contactTools({ nextcloud: nc }, { fetchFn, confirmations, dial }) {
+export function contactTools({ nextcloud: nc, callAskLine }, { fetchFn, confirmations, dial }) {
   if (!nc.url || !nc.user || !nc.password) return [];
   const url = `${nc.url}/remote.php/dav/addressbooks/users/${encodeURIComponent(nc.user)}/contacts/`;
   const auth = `Basic ${Buffer.from(`${nc.user}:${nc.password}`).toString('base64')}`;
@@ -47,6 +47,7 @@ export function contactTools({ nextcloud: nc }, { fetchFn, confirmations, dial }
       const [contact] = matches;
       const number = contact.phones[0].replace(/[^+\d]/g, '');
       if (!/^\+?\d{3,15}$/.test(number)) return { final: 'El número de ese contacto no es válido.' };
+      if (callAskLine && !['mio', 'servidor'].includes(line)) return { final: `¿Llamo a ${contact.name} con tu móvil o con el del servidor?` };
       const via = { mio: ' con tu móvil', servidor: ' con el móvil del servidor' }[line] ?? '';
       confirmations.create(`Llamar a ${contact.name} (${number})${via}`, async () => dial(number, via ? line : undefined));
       return { final: `¿Llamo a ${contact.name}${via}? Di "confirmo" o "cancela".` };

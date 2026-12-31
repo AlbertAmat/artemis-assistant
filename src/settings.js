@@ -13,7 +13,7 @@ export const FIELDS = [
   'ECHO_ADDRESS', 'WHISPER_ADDRESS', 'PIPER_ADDRESS', 'VAD_THRESHOLD',
   'MAIL_HOST', 'MAIL_IMAP_PORT', 'MAIL_SMTP_PORT', 'MAIL_USER', 'MAIL_PASSWORD', 'MAIL_SELF_SIGNED',
   'UNRAID_URL', 'UNRAID_API_KEY', 'UPS_ADDRESS', 'NEWS_FEEDS', 'HEARTBEAT_TOKEN', 'WAKE_WORD',
-  'SIP_SERVER', 'SIP_USER', 'SIP_PASSWORD', 'SIP_TRANSPORT',
+  'SIP_SERVER', 'SIP_USER', 'SIP_PASSWORD', 'SIP_TRANSPORT', 'CALL_ASK_LINE',
   'BUTTON_ACTION_HOLD', 'BUTTON_VOL_UP_HOLD', 'BUTTON_VOL_DOWN_HOLD',
   'PENDING_ACTION_HOLD', 'PENDING_VOL_UP_HOLD', 'PENDING_VOL_DOWN_HOLD',
 ];
@@ -51,6 +51,7 @@ export function createSettings(env = process.env, file = env.CONFIG_FILE, vault)
         if (key === 'LANGUAGE_CODE' && clean && !Object.hasOwn(LANGUAGES, clean)) throw new Error('Unsupported language');
         if (key === 'PIPER_VOICE' && clean && !VOICES.includes(clean)) throw new Error('Unsupported voice');
         if (key === 'ASSISTANT_MODE' && clean && clean !== 'commands') throw new Error('Invalid assistant mode');
+        if (key === 'CALL_ASK_LINE' && clean && clean !== 'on') throw new Error('Invalid call option');
         if (key === 'OLLAMA_THINK' && clean && clean !== 'on') throw new Error('Invalid thinking mode');
         if (key === 'GENERIC_APIS') parseApis(clean);
         if (key === 'GENERIC_SECRETS') parseSecrets(value);

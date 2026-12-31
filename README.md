@@ -46,9 +46,14 @@ Con órdenes fijas se llaman con "ejecuta <nombre> <parámetros>".
 Docker y un Ollama accesible (no hace falta en el modo de órdenes fijas). Para desarrollo, Node 20 o superior.
 
 ## Instalar
-En la carpeta del proyecto:
+GitHub construye la imagen en cada cambio de `main` y la publica en `ghcr.io/albertamat/artemis-assistant`. El repositorio es privado, así que hay que iniciar sesión una vez con un [token clásico](https://github.com/settings/tokens) con permiso `read:packages` (pégalo cuando pida la contraseña):
 
-    docker build -t asistente .
+    docker login ghcr.io -u AlbertAmat
+    docker pull ghcr.io/albertamat/artemis-assistant:latest
+    docker tag ghcr.io/albertamat/artemis-assistant:latest asistente
+
+(O constrúyela tú en la carpeta del proyecto con `docker build -t asistente .`)
+
     mkdir -p /mnt/user/appdata/asistente-secreto
     openssl rand -hex 32 > /mnt/user/appdata/asistente-secreto/master.key
     chown 1000:1000 /mnt/user/appdata/asistente-secreto/master.key
@@ -67,6 +72,7 @@ En la carpeta del proyecto:
 
 Entra en `http://IP:8787`. Todo se configura ahí. El primer arranque descarga los modelos de voz.
 Para cambiar el puerto, cambia `-p 9000:8787` y vuelve a crear el contenedor.
+Para actualizar, repite `pull` y `tag`, borra el contenedor (`docker rm -f asistente`) y vuelve a ejecutar `docker run`: los datos siguen en el volumen.
 
 ## Cifrado
 Configuración, usuario, estado y registro van cifrados con AES-256-GCM.
@@ -229,6 +235,8 @@ El Echo llama él mismo con una cuenta SIP (un proveedor VoIP, normalmente de pa
 2. Pulsa **Send SIP account to Echo**. Para cerrar sesión, deja Username vacío, guarda y vuelve a enviar.
 3. "Okay Nabu, llama a Mamá" → "confirmo". El número sale de los contactos de Nextcloud; a los de España se les quita el +34.
 La pulsación corta de acción contesta y cuelga. **No sirve para emergencias.**
+
+Con dos móviles (ver abajo), en **Voice → SIP calls → Which phone to call with** puedes elegir *Ask*: si no dices con cuál, pregunta "¿con tu móvil o con el del servidor?"; responde "el mío" o "el del servidor" y después "confirmo".
 
 ### Llamar con tu móvil o con uno conectado al servidor (borrador, sin probar)
 En vez de un proveedor: Asterisk (aparte de este contenedor) con `chan_mobile` y un adaptador Bluetooth; los móviles se emparejan con él y el Echo es una extensión SIP suya (`SIP_TRANSPORT=udp` y "Phone without encryption" en el Echo).

@@ -23,6 +23,7 @@ export function loadConfig(env = process.env) {
     },
     ntfy: { url: env.NTFY_URL, topic: env.NTFY_TOPIC, token: env.NTFY_TOKEN },
     vaultisse: { url: env.VAULTISSE_URL, statsUrl: env.VAULTISSE_STATS_URL, token: env.VAULTISSE_STATS_TOKEN },
+    callAskLine: env.CALL_ASK_LINE === 'on',
     voice: { language, echo: env.ECHO_ADDRESS, whisper: env.WHISPER_ADDRESS, piper: env.PIPER_ADDRESS, threshold: Number(env.VAD_THRESHOLD) || 500, wakeWord: env.WAKE_WORD || 'okay_nabu' },
     sip: { server: env.SIP_SERVER, username: env.SIP_USER, password: env.SIP_PASSWORD, transport: env.SIP_TRANSPORT },
     mail: {
