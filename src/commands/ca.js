@@ -34,6 +34,7 @@ const MUSIC = '(?:musica|radio|emissora|canco)';
 export default {
   numbers,
   weekdays,
+  session: { login: /^(?:soc (?:l'|el |la |en |na )?|em dic |inicia(?:r)? sessio (?:com a |de )?)(.+)$/, logout: /^(?:tanca(?:r)?|surt de)(?: la)? sessio$/, who: /^qui soc$/ },
   fillers: {
     before: [
       /^(?:ei|escolta|vinga|va(?=,)|d'acord|a veure|bueno|si us plau|sisplau|i|ara)[\s,]+/,
@@ -127,6 +128,8 @@ export default {
     quietOn: [`(?:(?:activa|posa|encen) (?:el )?(?:mode )?no (?:molestar|em molestis)|(?:mode )?no (?:molestar|em molestis))(?: (?:durant|per) ${DURATION}| fins (?:a )?les (?<h>${HOUR})(?:[:.](?<m>\\d\\d))?(?: (?:del mati|de la tarda|de la nit))?)?`],
     quietOff: [`(?:(?:desactiva|treu|apaga|desconnecta) (?:el )?(?:mode )?no molestar|ja (?:em )?pots molestar)`],
     quietStatus: [`(?:esta (?:activat|posat) (?:el )?(?:mode )?no molestar)`],
+    intercom: [`(?:parla(?:r)? amb|(?:obre )?(?:l')?(?:intercomunicador|walkie(?: talkie)?) (?:amb )?|truca a l'altaveu (?:de |d'))(?: )?(?:(?:la|el) |l')?(?<room>.+)`],
+    announce: [`(?:anuncia|avisa|digues)(?: (?:(?:a|al|a la) (?:la |el |l')?)(?<room>.+?))? que (?<message>.+)`],
     songPreview: [`(?:(?:posa'm|posa|reprodueix|deixa'm (?:sentir|escoltar)|vull (?:sentir|escoltar)) (?:un (?:tros|fragment|troc)|la part (?:del mig|central))|deixa'm (?:sentir-la|escoltar-la)|vull (?:sentir-la|escoltar-la))(?: de (?:la|aquesta) canco)?(?: abans(?: de (?:descarregar-la|descarregar|baixar-la))?)?`],
     song: [`(?:(?:${FIND}) (?:i )?)?${GET} (?:(?:la|una|aquesta) )?canco (?:de )?(?<query>.+)`, `${FIND} (?:(?:la|una) )?canco (?:de )?(?<query>.+?) i (?:descarrega-la|baixa-la)`],
     spotifyArtist: [`(?:posa(?:'m)?|reprodueix) (?:(?:la )?(?:musica|cancons) (?:de |d')|alguna cosa (?:de |d'))(?<query>.+) (?:a|al|de) spotify`],
@@ -167,7 +170,7 @@ export default {
   },
 
   examples: {
-    quietOn: 'no em molestis fins a les 8', song: 'descarrega la cançó Mediterráneo de Serrat', spotifyPlay: 'posa Mediterráneo a Spotify', snooze: 'posposa 5 minuts', alarmRepeat: 'posa una alarma de dilluns a divendres a les 7', weather: 'quin temps farà demà', listAdd: 'afegeix llet a la llista de la compra',
+    quietOn: 'no em molestis fins a les 8', song: 'descarrega la cançó Mediterráneo de Serrat', spotifyPlay: 'posa Mediterráneo a Spotify', intercom: 'parla amb la cuina', announce: 'anuncia a la cuina que el sopar és a punt', snooze: 'posposa 5 minuts', alarmRepeat: 'posa una alarma de dilluns a divendres a les 7', weather: 'quin temps farà demà', listAdd: 'afegeix llet a la llista de la compra',
     listShow: 'què hi ha a la llista de la compra', noteAdd: 'apunta que el cotxe és a la planta 2', noteSearch: 'què he apuntat sobre el cotxe', calculate: 'quant és el 15 % de 80',
     convert: 'quantes milles són 10 quilòmetres', playRadio: 'posa la ràdio jazz', playMusic: 'posa música de Serrat', birthdays: 'propers aniversaris',
     briefing: 'resum del dia', cancelReminders: 'cancel·la els avisos', listReminders: 'quins avisos tinc', timer: 'temporitzador de 10 minuts',

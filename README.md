@@ -272,6 +272,29 @@ Press **Save changes** and reopen **Voice**: it must say **Connected** and list 
 
 A speaker that already has a key, for example one added to Home Assistant, will be refused: reset it or flash it without a key.
 
+## Several speakers, announcements and intercom
+
+Add up to six speakers in **Voice** and give each the name of its room. Music, volume and timers act on the speaker you ask; a timer rings where it was set.
+
+- **Announce:** "announce in the kitchen that dinner is ready", or "announce that we are leaving" for every room.
+- **Intercom:** say "talk to the kitchen", then your message. The kitchen hears your own voice and its microphone opens for the answer, which comes back to you. It alternates until somebody stays silent or says "hang up". The microphone only opens after a message has been played aloud.
+
+Not tried on real speakers yet. If a speaker cannot open its microphone by itself, answer with the wake word within a minute.
+
+## Users
+
+Add people in **Voice → Users**. A speaker uses the things of whoever signed in there, else of its default user, else the shared ones.
+
+- **By voice:** "I am Albert". Anyone can say it.
+- **By buttons:** a pattern of 4 to 12 short volume presses, for speakers that report them (TECHO5 does, from its code; not tried on a device). The volume is put back afterwards.
+- A session stays on that speaker until somebody says "log out".
+
+| Each user's own | Shared by the household |
+|---|---|
+| To-do list, notes, reminders, mail, calendar, contacts, files, Spotify | Shopping list, timers, alarms, smart home, server services |
+
+Servers are set once in **Integrations**; each user adds their own username and password in their card, and nothing personal is inherited from Integrations. What you do put in Integrations can be used by anyone who has not signed in. For Spotify, add each person to your developer app. This keeps a family's things apart; it is not strong security, and the owner of the web page can read the activity log.
+
 ## Phone calls (optional)
 
 Calls need TECHO5 (the Echo Dot). The speaker places them itself with a SIP account: a VoIP provider (usually paid) or your own PBX. See TECHO5's [phone.md](https://github.com/HuskerMinion/techo5/blob/main/docs/phone.md). **Not suitable for emergencies.**

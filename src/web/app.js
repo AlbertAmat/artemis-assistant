@@ -1,5 +1,6 @@
 import { startDashboard } from './dashboard.js';
 import { startTour } from './tour.js';
+import { loadUsers, newUser } from './users.js';
 
 export const $ = (id) => document.getElementById(id);
 export const el = (tag, props = {}, ...children) => {
@@ -41,7 +42,8 @@ const CARDS = {
   ],
   voice: [
     ['Language and voice', 'What it understands and how it sounds. A new voice is downloaded the first time.', [['LANGUAGE_CODE', 'Language'], ['PIPER_VOICE', 'Voice']]],
-    ['Speaker', 'ESPHome voice satellite', [['ECHO_ADDRESS', 'Address', '192.168.1.20:6053'], ['WAKE_WORD', 'Wake word', 'okay_nabu'], ['VAD_THRESHOLD', 'Voice detection threshold', '500']]],
+    ['Speaker', 'ESPHome voice satellite', [['ECHO_NAME', 'Name (the room it is in)', 'Kitchen'], ['ECHO_ADDRESS', 'Address', '192.168.1.20:6053'], ['ECHO_PERSON', 'Default user'], ['WAKE_WORD', 'Wake word', 'okay_nabu'], ['VAD_THRESHOLD', 'Voice detection threshold', '500']]],
+    ['More speakers', 'One per room, each with its name', [2, 3, 4, 5, 6].flatMap((n) => [[`SPEAKER_${n}_NAME`, `Speaker ${n}: name`, n === 2 ? 'Living room' : ''], [`SPEAKER_${n}_ADDRESS`, `Speaker ${n}: address`, n === 2 ? '192.168.1.21:6053' : ''], [`SPEAKER_${n}_PERSON`, `Speaker ${n}: default user`]])],
     ['Speech engines', 'Whisper and Piper', [['WHISPER_ADDRESS', 'Whisper address'], ['PIPER_ADDRESS', 'Piper address']]],
     ['SIP calls', 'Phone account for the speaker (TECHO5 only)', [['SIP_SERVER', 'Server'], ['SIP_USER', 'Username'], ['SIP_PASSWORD', 'Password'], ['SIP_TRANSPORT', 'Transport (tls, tcp, udp)', 'tls'], ['CALL_ASK_LINE', 'Which phone to call with']]],
     ['Buttons', 'Phrases run by holding a button', [['BUTTON_ACTION_HOLD', 'Idle: hold action'], ['BUTTON_VOL_UP_HOLD', 'Idle: hold volume up'], ['BUTTON_VOL_DOWN_HOLD', 'Idle: hold volume down'], ['PENDING_ACTION_HOLD', 'Pending: hold action', 'cancel'], ['PENDING_VOL_UP_HOLD', 'Pending: hold volume up', 'confirm'], ['PENDING_VOL_DOWN_HOLD', 'Pending: hold volume down', 'cancel']]],
@@ -50,6 +52,7 @@ const CARDS = {
 
 // What each service needs to work, when the first field is not enough.
 const REQUIRED = {
+  Speaker: ['ECHO_ADDRESS'], 'More speakers': ['SPEAKER_2_ADDRESS'],
   Jellyfin: ['JELLYFIN_URL', 'JELLYFIN_API_KEY'], Plex: ['PLEX_URL', 'PLEX_TOKEN'],
   Sonarr: ['SONARR_URL', 'SONARR_API_KEY'], Radarr: ['RADARR_URL', 'RADARR_API_KEY'],
   'Uptime Kuma': ['UPTIMEKUMA_URL', 'UPTIMEKUMA_API_KEY'], 'Home Assistant': ['HOMEASSISTANT_URL', 'HOMEASSISTANT_TOKEN'],
@@ -97,6 +100,7 @@ function field(f, label, example = '') {
   }
   if (f.key === 'LANGUAGE_CODE') return el('label', {}, label, select(f, Object.keys(choices.languages).map((code) => [code, LANGUAGE_NAMES[code] ?? code])));
   if (f.key === 'PIPER_VOICE') return el('label', {}, label, select(f, voiceOptions(document.querySelector('[name=LANGUAGE_CODE]')?.value ?? choices.language)));
+  if (f.key.endsWith('_PERSON')) return el('label', {}, label, select(f, choices.users));
   if (f.key === 'WAKE_WORD') return el('label', {}, label, select(f, choices.words));
   const input = el('input', {
     name: f.key, value: f.value, autocomplete: 'off', spellcheck: false,
@@ -115,6 +119,7 @@ async function load() {
   const fields = new Map((await request('/api/settings')).map((f) => [f.key, f]));
   const echo = await request('/api/echo');
   choices = {
+    users: (await request('/api/users')).map((u) => [u.id, u.name]),
     languages: await request('/api/voices'),
     language: fields.get('LANGUAGE_CODE')?.value,
     words: echo.wakeWords.length ? echo.wakeWords.map((w) => [w.id, w.name]) : WAKE_WORDS,
@@ -144,6 +149,7 @@ async function load() {
   await spotifyLogin();
   filterCards();
   await loadApis();
+  await loadUsers(load);
 }
 
 /** Allows the assistant into the Spotify account, from inside its card. */
@@ -310,8 +316,11 @@ async function showLog() {
 
 async function showEcho() {
   const e = await request('/api/echo');
-  $('echo').textContent = e.connected ? 'Connected' : `Offline${e.error ? `: ${e.error}` : ''}`;
-  $('echo').className = `badge${e.connected ? ' ok' : ''}`;
+  const speakers = e.speakers.length ? e.speakers : [{ name: '', connected: false }];
+  $('echo').replaceChildren(...speakers.map((s) => el('span', {
+    className: `badge${s.connected ? ' ok' : ''}`,
+    textContent: [s.name, s.connected ? 'Connected' : `Offline${s.error ? `: ${s.error}` : ''}`].filter(Boolean).join(': '),
+  })));
   $('words').textContent = e.wakeWords.map((w) => `${w.id} (${w.name})`).join(', ') || '-';
 }
 
@@ -348,6 +357,7 @@ on('login', 'submit', 'loginError', async () => {
 });
 on('reload', 'click', 'status', showLog);
 on('guide', 'click', 'status', () => startTour(load, { force: true }));
+on('addUser', 'click', 'status', async () => newUser(load));
 on('addApi', 'click', 'status', async () => { $('apis').append(apiCard()); });
 on('sip', 'click', 'status', async () => { await request('/api/echo/sip', {}); $('status').textContent = 'Account sent. If you just edited it, save first.'; });
 on('logout', 'click', 'status', async () => { await request('/api/logout', {}); location.reload(); });

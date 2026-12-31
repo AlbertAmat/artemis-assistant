@@ -104,3 +104,32 @@ test('no more tools after reading third-party content', async () => {
   assert.equal(await agent('lee'), 'ok');
   assert.deepEqual(offered, [1, 0]);
 });
+
+test('walkie-talkie: in a call the voice is relayed instead of answered', async () => {
+  const whisper = await listen((e, send) => e.type === 'audio-stop' && send('transcript', { text: 'la cena' }));
+  const piper = await listen((e, send) => {
+    send('audio-chunk', { rate: 22050, width: 2, channels: 1 }, Buffer.alloc(500));
+    send('audio-stop');
+  });
+  const voice = { echo: '127.0.0.1', whisper: addr(whisper), piper: addr(piper), threshold: 500 };
+  const from = fakeBridge(), to = fakeBridge();
+  const published = [];
+  const publish = (data) => `http://yo/audio/${published.push(data)}.wav`;
+  const hooks = { publish, followUp: () => false, button() {}, error() {}, handle: async () => assert.fail('not an order') };
+  const kitchen = createSatellite(voice, 'k2', hooks, { start: () => to.child, log: { error() {} } });
+  const living = createSatellite(voice, 'k1', { ...hooks, relay: async (_text, audio) => { await kitchen.relay(audio, 'Desde Salón:'); return true; } },
+    { start: () => from.child, log: { error() {} } });
+  to.emit({ ev: 'connected', wake_words: [], active: [] });
+  await until(() => kitchen.status.connected);
+  from.emit({ ev: 'start', phrase: '' });
+  for (let i = 0; i < 22; i++) from.emit({ ev: 'audio', data: pcm(100, i < 10 ? 4000 : 0).toString('base64') });
+  await until(() => from.sent.some((m) => m.type === 'VOICE_ASSISTANT_RUN_END'));
+  await until(() => to.sent.some((m) => m.cmd === 'announce'));
+  const heard = to.sent.find((m) => m.cmd === 'announce');
+  assert.equal(heard.listen, true, 'the other side can answer');
+  assert.ok(heard.pre && heard.pre !== heard.url, 'introduction first, then the voice');
+  assert.ok(published.at(-1).length > 16000, 'the recorded voice itself');
+  assert.ok(!from.sent.some((m) => m.type === 'VOICE_ASSISTANT_TTS_END'));
+  living.stop(); kitchen.stop();
+  whisper.close(); piper.close();
+});

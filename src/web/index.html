@@ -230,11 +230,13 @@
       <section class="pane" id="voicePane" hidden>
         <header><div><h2>Voice</h2><p class="muted">Voice speaker, speech engines, calls and buttons.</p></div></header>
         <div class="card" style="margin-bottom:.8rem">
-          <p><span class="badge" id="echo">Offline</span></p>
+          <p class="pills" id="echo"></p>
           <p class="muted" style="margin:.6rem 0">Available wake words (choose one under “Speaker”): <span id="words">-</span></p>
           <button type="button" class="ghost" id="sip">Send SIP account to speaker</button>
         </div>
         <div class="grid" id="voice"></div>
+        <header style="margin-top:1.5rem"><div><h2>Users</h2><p class="muted">Say "I am …" or press the pattern on a speaker; "log out" ends it.</p></div><button type="button" class="ghost" id="addUser">Add user</button></header>
+        <div class="grid" id="users"></div>
       </section>
 
       <div class="savebar" id="savebar" hidden>

@@ -48,26 +48,29 @@ function timerTile(r) {
   ring.style.setProperty('--done', `${done * 360}deg`);
   return div('timer', ring,
     el('p', { className: 'name', textContent: `${r.name ?? r.text}${r.repeat ? ' ↻' : ''}` }),
-    muted(`${r.kind ?? 'reminder'} · ${when(r.at)}`), removeButton('reminders', r.id));
+    muted([r.kind ?? 'reminder', when(r.at), r.speaker].filter(Boolean).join(' · ')), removeButton('reminders', r.id));
 }
 
 /** The big card on top: time, weather and how the assistant is. */
 function hero() {
-  const { speaker, quiet } = state;
+  const { speakers, quiet } = state;
+  const playing = speakers.filter((s) => s.playing);
   const now = new Date(Date.now() + offset);
   const pill = (textContent, kind = '') => span(`pill ${kind}`, textContent);
-  const speakerText = !speaker.configured ? 'No speaker set up' : speaker.connected ? 'Speaker connected' : `Speaker offline${speaker.error ? `: ${speaker.error}` : ''}`;
+  const speakerPills = speakers.length
+    ? speakers.map((s) => pill(s.connected ? [s.name, s.user].filter(Boolean).join(' · ') : `${s.name} offline${s.error ? `: ${s.error}` : ''}`, `dot ${s.connected ? 'ok' : 'bad'}`))
+    : [pill('No speaker set up')];
   return div('card hero',
     div('time',
       el('strong', { textContent: now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) }),
       muted(now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }))),
     div('outside', el('p', { textContent: state.weather ?? 'Set your location in Integrations → Weather.' })),
     div('state',
-      div('pills', pill(MODES[state.mode] ?? state.mode, 'ok'), pill(speakerText, speaker.connected ? 'ok' : speaker.configured ? 'bad' : '')),
+      div('pills', pill(MODES[state.mode] ?? state.mode, 'ok'), ...speakerPills),
       div('row', span('', quiet.active ? `🌙 Do not disturb until ${when(quiet.until)}` : 'Do not disturb is off'),
         button(quiet.active ? 'Turn off' : 'Turn on', () => act({ type: quiet.active ? 'quiet_off' : 'quiet_on' }))),
-      div('row', span(speaker.playing ? 'playing' : 'muted', speaker.playing ? `♪ ${speaker.title || 'Playing'}` : 'Nothing playing.'),
-        ...(speaker.playing ? [button('Stop', () => act({ type: 'stop' }))] : []))));
+      div('row', span(playing.length ? 'playing' : 'muted', playing.length ? `♪ ${playing.map((s) => `${s.title || 'Playing'} (${s.name})`).join(', ')}` : 'Nothing playing.'),
+        ...(playing.length ? [button('Stop', () => act({ type: 'stop' }))] : []))));
 }
 
 /** "name | 64 %" lines, as the download queues give them, become bars. */

@@ -24,7 +24,7 @@ const startBridge = () => spawn('python', [fileURLToPath(new URL('./bridge.py', 
  * voice: addresses; hooks: handle(text), publish(wav) -> URL, button(type), followUp() -> bool.
  */
 export function createSatellite(voice, key, hooks, { log = console, start = startBridge } = {}) {
-  let child, retry, stopped = false, turn = null, generation = 0;
+  let child, retry, stopped = false, turn = null, generation = 0, changed = 0;
   const status = { connected: false, wakeWords: [], active: [], error: '' };
   const send = (message) => child?.stdin.writable && child.stdin.write(`${JSON.stringify(message)}\n`);
   const event = (type, data) => send({ cmd: 'event', type: `VOICE_ASSISTANT_${type}`, data });
@@ -69,6 +69,12 @@ export function createSatellite(voice, key, hooks, { log = console, start = star
     try {
       const text = await transcribe(audio);
       if (!current()) return;
+      // In a walkie-talkie call the voice goes to the other speaker instead.
+      if (await hooks.relay?.(text, audio)) {
+        event('STT_END', { text });
+        event('INTENT_END', { conversation_id: 'assistant', continue_conversation: '0' });
+        return event('RUN_END');
+      }
       if (!text) return fail('stt-no-text-recognized');
       event('STT_END', { text });
       const answer = await hooks.handle(text);
@@ -96,7 +102,12 @@ export function createSatellite(voice, key, hooks, { log = console, start = star
     if (m.ev === 'error') { status.error = m.message; log.error(m.message); }
     if (m.ev === 'button') hooks.button(m.type);
     if (m.ev === 'media') status.playing = m.playing;
-    if (m.ev === 'volume') status.volume = m.level;
+    if (m.ev === 'volume') {
+      // `before` is the level as it was before the latest run of button presses.
+      if (status.volume !== undefined && Date.now() - changed > 5000) status.before = status.volume;
+      changed = Date.now();
+      status.volume = m.level;
+    }
     if (m.ev === 'start') {
       generation++;
       turn = { chunks: [], vad: createVad({ threshold: voice.threshold }) };
@@ -112,7 +123,10 @@ export function createSatellite(voice, key, hooks, { log = console, start = star
     const audio = Buffer.concat(turn.chunks);
     turn = null;
     if (state === 'done') finish(audio, generation);
-    else fail('stt-no-text-recognized');
+    else {
+      hooks.silent?.();
+      fail('stt-no-text-recognized');
+    }
   }
 
   function launch() {
@@ -137,6 +151,11 @@ export function createSatellite(voice, key, hooks, { log = console, start = star
       if (!status.connected) return;
       try { send({ cmd: 'announce', url: await speech(text, options), text }); }
       catch (err) { log.error(`voice: ${err.message}`); }
+    },
+    /** Plays somebody's voice after a spoken introduction, then listens for the answer. */
+    async relay(pcm, intro) {
+      if (!status.connected) return;
+      send({ cmd: 'announce', pre: await speech(intro), url: hooks.publish(wav(pcm, MIC)), text: intro, listen: true });
     },
     /** Stores the SIP account on the speaker (empty user = sign out). */
     sip({ server, username, password, transport }) {

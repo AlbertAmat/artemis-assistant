@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { readSealed, writeSealed } from './files.js';
 import { loadConfig } from './config.js';
 import { LANGUAGES, VOICES } from './voice/voices.js';
@@ -11,7 +12,7 @@ export const FIELDS = [
   'LANGUAGE_CODE', 'PIPER_VOICE',
   'QBIT_URL', 'QBIT_USER', 'QBIT_PASSWORD', 'NEXTCLOUD_URL', 'NEXTCLOUD_USER',
   'NEXTCLOUD_APP_PASSWORD', 'NEXTCLOUD_CALENDAR', 'NEXTCLOUD_SHOPPING_LIST', 'NEXTCLOUD_TODO_LIST', 'NEXTCLOUD_MUSIC_FOLDER', 'SPOTIFY_CLIENT_ID', 'SPOTIFY_DEVICE', 'NTFY_URL', 'NTFY_TOPIC', 'NTFY_TOKEN', 'VAULTISSE_URL', 'VAULTISSE_STATS_URL', 'VAULTISSE_STATS_TOKEN',
-  'ECHO_ADDRESS', 'WHISPER_ADDRESS', 'PIPER_ADDRESS', 'VAD_THRESHOLD',
+  'ECHO_ADDRESS', 'ECHO_NAME', 'ECHO_PERSON', ...[2, 3, 4, 5, 6].flatMap((n) => [`SPEAKER_${n}_NAME`, `SPEAKER_${n}_ADDRESS`, `SPEAKER_${n}_PERSON`]), 'WHISPER_ADDRESS', 'PIPER_ADDRESS', 'VAD_THRESHOLD',
   'MAIL_HOST', 'MAIL_IMAP_PORT', 'MAIL_SMTP_PORT', 'MAIL_USER', 'MAIL_PASSWORD', 'MAIL_SELF_SIGNED', 'MAIL_CODES',
   'UNRAID_URL', 'UNRAID_API_KEY', 'UPS_ADDRESS', 'NEWS_FEEDS', 'HEARTBEAT_TOKEN', 'WAKE_WORD',
   'SIP_SERVER', 'SIP_USER', 'SIP_PASSWORD', 'SIP_TRANSPORT', 'CALL_ASK_LINE',
@@ -38,8 +39,41 @@ export function createSettings(env = process.env, file = env.CONFIG_FILE, vault)
   // "My 3D Printer" -> my_3d_printer
   const slug = (name) => String(name ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
 
+  const userList = () => JSON.parse(saved.USERS || '[]');
+  /** A user's own accounts. The ones in Integrations are never handed to a user. */
+  const personal = (user) => ({
+    ...values(), MAIL_USER: user.mailUser, MAIL_PASSWORD: user.mailPassword, NEXTCLOUD_USER: user.ncUser, NEXTCLOUD_APP_PASSWORD: user.ncPassword,
+    NEXTCLOUD_CALENDAR: user.calendar, NEXTCLOUD_TODO_LIST: user.todoList,
+  });
+
   return {
     config: () => loadConfig(values()),
+    configFor: (user) => loadConfig(personal(user)),
+    userList,
+    users: () => userList().map(({ mailPassword, ncPassword, ...user }) => ({ ...user, hasMailPassword: Boolean(mailPassword), hasNcPassword: Boolean(ncPassword) })),
+    saveUser(input) {
+      const list = userList();
+      const text = (key) => String(input?.[key] ?? '').trim().slice(0, 200);
+      const old = list.find((u) => u.id === input?.id);
+      if (input?.id && !old) throw new Error('That user no longer exists');
+      const user = {
+        id: old?.id ?? randomBytes(6).toString('hex'), name: text('name').slice(0, 30), pattern: text('pattern'),
+        mailUser: text('mailUser'), ncUser: text('ncUser'), calendar: text('calendar'), todoList: text('todoList'),
+        // Empty keeps the saved password, but only for the same account.
+        mailPassword: String(input?.mailPassword || '') || (old?.mailUser === text('mailUser') ? old.mailPassword : ''),
+        ncPassword: String(input?.ncPassword || '') || (old?.ncUser === text('ncUser') ? old.ncPassword : ''),
+      };
+      const others = list.filter((u) => u.id !== user.id);
+      if (!/^[\p{L}][\p{L} '-]*$/u.test(user.name)) throw new Error('Enter a name, letters only');
+      if (others.some((u) => u.name.toLowerCase() === user.name.toLowerCase())) throw new Error('There is already a user with that name');
+      if (user.pattern && !/^[UD]{4,12}$/.test(user.pattern)) throw new Error('A pattern has 4 to 12 presses');
+      // One ending inside another would sign in the wrong person.
+      const clash = user.pattern && others.find((u) => u.pattern && (u.pattern.includes(user.pattern) || user.pattern.includes(u.pattern)));
+      if (clash) throw new Error(`That pattern is too close to the one of ${clash.name}`);
+      write({ ...saved, USERS: JSON.stringify(old ? list.map((u) => (u.id === user.id ? user : u)) : [...list, user]) });
+      return user.id;
+    },
+    deleteUser(id) { write({ ...saved, USERS: JSON.stringify(userList().filter((u) => u.id !== id)) }); },
     /** Secrets never leave the server: only whether they exist is reported. */
     view: () => FIELDS.map((key) => ({
       key, secret: isSecret(key), set: Boolean(values()[key]), value: isSecret(key) ? '' : values()[key] ?? '',

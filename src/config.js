@@ -1,6 +1,14 @@
 import { speech } from './voice/voices.js';
 import { serviceConfig } from './services/index.js';
 
+/** The first speaker keeps the old setting names; up to six, each with the name it is called by. */
+const speakersOf = (env) => [1, 2, 3, 4, 5, 6].map((id) => ({
+  id,
+  name: (id === 1 ? env.ECHO_NAME : env[`SPEAKER_${id}_NAME`])?.trim() || `Speaker ${id}`,
+  address: id === 1 ? env.ECHO_ADDRESS : env[`SPEAKER_${id}_ADDRESS`],
+  person: id === 1 ? env.ECHO_PERSON : env[`SPEAKER_${id}_PERSON`],
+})).filter((s) => s.address);
+
 export function loadConfig(env = process.env) {
   const { language, voice } = speech(env.LANGUAGE_CODE, env.PIPER_VOICE);
   return {
@@ -34,7 +42,7 @@ export function loadConfig(env = process.env) {
     ntfy: { url: env.NTFY_URL, topic: env.NTFY_TOPIC, token: env.NTFY_TOKEN },
     vaultisse: { url: env.VAULTISSE_URL, statsUrl: env.VAULTISSE_STATS_URL, token: env.VAULTISSE_STATS_TOKEN },
     callAskLine: env.CALL_ASK_LINE === 'on',
-    voice: { language, echo: env.ECHO_ADDRESS, whisper: env.WHISPER_ADDRESS, piper: env.PIPER_ADDRESS, threshold: Number(env.VAD_THRESHOLD) || 500, wakeWord: env.WAKE_WORD || 'okay_nabu' },
+    voice: { language, speakers: speakersOf(env), echo: speakersOf(env)[0]?.address, whisper: env.WHISPER_ADDRESS, piper: env.PIPER_ADDRESS, threshold: Number(env.VAD_THRESHOLD) || 500, wakeWord: env.WAKE_WORD || 'okay_nabu' },
     sip: { server: env.SIP_SERVER, username: env.SIP_USER, password: env.SIP_PASSWORD, transport: env.SIP_TRANSPORT },
     mail: {
       host: env.MAIL_HOST, imapPort: Number(env.MAIL_IMAP_PORT) || 1143, smtpPort: Number(env.MAIL_SMTP_PORT) || 1025,

@@ -34,6 +34,7 @@ const MUSIC = '(?:music|radio|song)';
 export default {
   numbers,
   weekdays,
+  session: { login: /^(?:i am|i'm|log ?in as|sign in as|switch to) (.+)$/, logout: /^(?:log ?out|sign out|log off|close (?:the )?session)$/, who: /^who am i$/ },
   fillers: {
     before: [
       /^(?:well|so|please|and|now)[\s,]+/,
@@ -125,6 +126,8 @@ export default {
     quietOn: [`(?:(?:turn on|enable|activate) )?do not disturb(?: mode)?(?: on)?(?: (?:for ${DURATION}|until (?<h>${HOUR})(?:[:.](?<m>\\d\\d))?(?: (?:am|pm|in the morning|tonight))?))?`, `do not disturb me(?: (?:for ${DURATION}|until (?<h2>${HOUR})))?`],
     quietOff: [`(?:(?:turn off|disable|deactivate) do not disturb(?: mode)?|you can disturb me(?: now)?)`],
     quietStatus: [`is do not disturb (?:on|active|enabled)`],
+    intercom: [`(?:talk to|speak to|(?:open )?(?:the )?(?:intercom|walkie talkie) (?:to|with)) (?:the )?(?<room>.+)`],
+    announce: [`(?:announce|tell)(?: (?:in|to) (?:the )?(?<room>.+?))? that (?<message>.+)`],
     songPreview: [`(?:(?:play(?: me)?|let me hear) (?:a (?:bit|sample|preview|snippet)|the middle(?: part)?)|let me hear it|preview (?:it|the song))(?: of (?:the|that|this) song)?(?: (?:first|before (?:downloading|you download)(?: it)?))?`],
     song: [`(?:(?:${FIND}) (?:and )?)?${GET} (?:(?:the|a|this) )?song (?<query>.+)`, `${FIND} (?:(?:the|a) )?song (?<query>.+?) and download it`],
     spotifyArtist: [`play (?:(?:music|songs) by |something by )(?<query>.+) on spotify`],
@@ -164,7 +167,7 @@ export default {
   },
 
   examples: {
-    quietOn: 'do not disturb until 8', song: 'download the song Sintel theme', spotifyPlay: 'play Yesterday on Spotify', snooze: 'snooze 5 minutes', alarmRepeat: 'set an alarm every weekday at 7', weather: 'what is the weather tomorrow', listAdd: 'add milk to the shopping list',
+    quietOn: 'do not disturb until 8', song: 'download the song Sintel theme', spotifyPlay: 'play Yesterday on Spotify', intercom: 'talk to the kitchen', announce: 'announce in the kitchen that dinner is ready', snooze: 'snooze 5 minutes', alarmRepeat: 'set an alarm every weekday at 7', weather: 'what is the weather tomorrow', listAdd: 'add milk to the shopping list',
     listShow: "what's on the shopping list", noteAdd: 'note that the car is on level 2', noteSearch: 'what did I note about the car', calculate: 'what is 15% of 80',
     convert: 'how many miles are in 10 kilometers', playRadio: 'play radio jazz', playMusic: 'play music by Serrat', birthdays: 'upcoming birthdays',
     briefing: 'daily briefing', cancelReminders: 'cancel my reminders', listReminders: 'what reminders do I have', timer: 'set a timer for 10 minutes',

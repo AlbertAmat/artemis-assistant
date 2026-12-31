@@ -19,7 +19,7 @@ function cached(load, ttlMs, now) {
   };
 }
 
-export function createDashboard({ config, tools, store, confirmations, alarms, satellite, connections, audit, lists, quiet, now = Date.now }) {
+export function createDashboard({ config, tools, store, confirmations, alarms, house, people, connections, audit, lists, quiet, now = Date.now }) {
   const run = async (tool, args = {}) => {
     const result = await tool.run(args);
     return result.final ?? result;
@@ -35,15 +35,17 @@ export function createDashboard({ config, tools, store, confirmations, alarms, s
     state() {
       const pending = confirmations.current();
       const synced = sync();
-      const { connected, playing, title, error } = satellite.status;
+      const speakers = house.rooms.map(({ id, name, satellite: { status } }) => ({
+        name, user: people.current(id)?.name, connected: status.connected, playing: Boolean(status.playing), title: status.playing ? status.title : '', error: status.error,
+      }));
       return {
         now: now(),
         mode: config.mode,
         quiet: { active: quiet.active(), until: quiet.until() },
-        speaker: { configured: Boolean(config.voice.echo), connected, playing: Boolean(playing), title: playing ? title : '', error },
+        speakers: config.voice.echo ? speakers : [],
         ringing: alarms.ringingText(),
         pending: pending && { id: pending.id, summary: pending.summary, phoneOnly: pending.phoneOnly, expires: pending.expires },
-        reminders: [...store.get('reminders', [])].sort((a, b) => a.at - b.at),
+        reminders: store.get('reminders', []).filter((r) => !r.user || r.user === people.current('web')?.id).sort((a, b) => a.at - b.at),
         lists: { list_shopping: store.get('list_shopping', []), list_todo: store.get('list_todo', []), notes: store.get('notes', []) },
         routines: config.routines.filter((r) => r.orders),
         weather: text(weather()),
@@ -59,7 +61,7 @@ export function createDashboard({ config, tools, store, confirmations, alarms, s
       if (type === 'quiet_on') quiet.enable();
       else if (type === 'quiet_off') quiet.disable();
       else if (type === 'stop') {
-        if (!alarms.stop()) satellite.player.stop();
+        if (!alarms.stop()) house.stopAll();
       } else if (type === 'confirm' || type === 'reject') {
         const pending = confirmations.current();
         if (!pending || pending.id !== id) throw new Error('That is no longer pending');

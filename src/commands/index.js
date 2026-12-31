@@ -9,7 +9,7 @@ import { parts, zoned, nextRepeat } from '../time.js';
 
 export { zoned };
 
-const LEXICONS = { es, ca, en };
+export const LEXICONS = { es, ca, en };
 
 /** Lowercase without accents, keeping the original length so matches can be cut from the original. */
 const flatten = (text) => text.replace(/./gu, (c) => {
@@ -156,6 +156,8 @@ const INTENTS = [
   // Services name themselves, so they go first.
   ...SERVICE_TOOLS.map((t) => [t.name, t.name, (g, ctx) => ({ args: t.args?.(g, ctx.number) ?? {} })]),
   ['briefing', 'daily_briefing', none],
+  ['intercom', 'intercom', (g) => ({ args: { room: g.room } })],
+  ['announce', 'announce', (g) => ({ args: { message: g.message, ...(g.room && { room: g.room }) } })],
   ['songPreview', 'preview_song', none],
   ['song', 'download_song', query],
   ['spotifyArtist', 'spotify_play', (g) => ({ args: { query: g.query, kind: 'artist' } })],
@@ -369,7 +371,7 @@ async function single(said, context) {
         // Free text is cut from what was said; numbers, units and days are compared without accents.
         const groups = {};
         for (const [key, at] of Object.entries(match.indices.groups ?? {})) {
-          if (at) groups[key] = ['text', 'title', 'query', 'name', 'line', 'label', 'item', 'place'].includes(key) ? said.slice(...at) : match.groups[key];
+          if (at) groups[key] = ['text', 'title', 'query', 'name', 'line', 'label', 'item', 'place', 'room', 'message'].includes(key) ? said.slice(...at) : match.groups[key];
         }
         const { args, reply, error } = build(groups, { now, timeZone, language, say, spoken, lexicon, said: flat, number: numberIn(lexicon) });
         if (error) return error;

@@ -139,7 +139,9 @@ sudo usermod -aG plugdev,dialout "$USER"`),
   ] },
   { id: 'link', title: 'Link the speaker', saves: true, content: () => [
     input('PUBLIC_URL', 'Address of this server (the speaker downloads the audio from it)', 'http://192.168.1.10:8787', /\/\/(localhost|127\.)/.test(location.origin) ? '' : location.origin),
+    input('ECHO_NAME', 'Name (the room it is in)', 'Kitchen'),
     input('ECHO_ADDRESS', 'Speaker address', '192.168.1.20:6053'),
+    p('More speakers can be added later in Voice.', 'muted'),
     choice('WAKE_WORD', 'Wake word (the speaker lists its own once connected)', [['', 'Default'], ...words.map((w) => [w.id, w.name])]),
     el('button', { type: 'button', className: 'ghost', textContent: 'Save and check the connection', onclick: async () => {
       try {

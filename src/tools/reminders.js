@@ -4,10 +4,12 @@ import { nextRepeat } from '../time.js';
 
 const flat = (s) => String(s ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
 
-export function reminderTools(config, { store, now = Date.now, confirmations, alarms }) {
+export function reminderTools(config, { store, now = Date.now, confirmations, alarms, house, user }) {
   const say = messages(config.speech?.language);
   const all = () => store.get('reminders', []);
-  const named = (name) => all().filter((r) => !name || flat(`${r.name ?? ''} ${r.text}`).includes(flat(name)));
+  // A reminder of one user is hidden from the others; timers and alarms belong to the house.
+  const mine = () => all().filter((r) => !r.user || r.user === user);
+  const named = (name) => mine().filter((r) => !name || flat(`${r.name ?? ''} ${r.text}`).includes(flat(name)));
   const label = (r) => (r.name ? `${r.text} ${r.name}` : r.text);
   return [{
     name: 'remind',
@@ -27,7 +29,8 @@ export function reminderTools(config, { store, now = Date.now, confirmations, al
         if (!next) return say.invalidMinutes;
         at = next.getTime();
       } else if (!(minutes > 0 && minutes <= 525600)) return say.invalidMinutes;
-      store.set('reminders', [...all(), { id: randomUUID(), text: String(text), kind, ...(name && { name: String(name) }), ...(repeat && { repeat }), created: now(), at }]);
+      const speaker = house?.().origin();
+      store.set('reminders', [...all(), { id: randomUUID(), text: String(text), kind, ...(name && { name: String(name) }), ...(repeat && { repeat }), ...(speaker && { speaker }), ...(user && kind === 'reminder' && { user }), created: now(), at }]);
       return say.reminderCreated(Math.round((at - now()) / 60000));
     },
   }, {

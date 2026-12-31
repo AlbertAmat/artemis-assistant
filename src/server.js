@@ -44,6 +44,10 @@ import { messages } from './i18n.js';
 import { createStore } from './store.js';
 import { SERVICES, serviceTools, serviceCards } from './services/index.js';
 import { createSatellite } from './voice/satellite.js';
+import { createHouse } from './voice/house.js';
+import { createPeople, userStore, forgetUser } from './users.js';
+import { createIntercom } from './voice/intercom.js';
+import { intercomTools } from './tools/intercom.js';
 import { createJobs } from './jobs.js';
 import { createAudio } from './audio.js';
 import { createButtons } from './buttons.js';
@@ -54,6 +58,7 @@ const STATIC = {
   '/app.js': asset('app.js', 'text/javascript; charset=utf-8'),
   '/dashboard.js': asset('dashboard.js', 'text/javascript; charset=utf-8'),
   '/tour.js': asset('tour.js', 'text/javascript; charset=utf-8'),
+  '/users.js': asset('users.js', 'text/javascript; charset=utf-8'),
 };
 
 const STOP = /^(?:para|parar|para ya|stop|calla|callate|silencio|basta|vale ya|apagala|atura|atura-ho|prou|silenci|shut up|be quiet|quiet)$/;
@@ -63,13 +68,16 @@ export function createServer(settings, { fetchFn = fetch, stateFile, logFile, va
   const store = createStore(stateFile, vault);
   const audit = createAudit(logFile, vault);
   const auth = createAuth(store, { setupCode });
-  let handle, config, satellite, tick, alarms, dashboard, quiet, spotify;
-  const spotifyLogin = {}; // survives saving the settings
+  let handle, converse, people, config, house, intercom, tick, alarms, dashboard, quiet;
+  const spotifyLogins = new Map(); // one attempt per user; survives saving the settings
+  const spotifyOf = new Map();
   const preview = {}; // until when a song preview is sounding
   const audio = createAudio(() => config.publicUrl);
-  const echoKey = () => {
-    if (!store.get('echoKey')) store.set('echoKey', randomBytes(32).toString('base64'));
-    return store.get('echoKey');
+  /** Each speaker gets its own key. */
+  const echoKey = (id) => {
+    const name = id > 1 ? `echoKey_${id}` : 'echoKey';
+    if (!store.get(name)) store.set(name, randomBytes(32).toString('base64'));
+    return store.get(name);
   };
 
   function apply() {
@@ -78,53 +86,101 @@ export function createServer(settings, { fetchFn = fetch, stateFile, logFile, va
     const language = config.speech.language;
     quiet = createQuiet(config, { store });
     // Unprompted notices wait while "do not disturb" is on; the phone still gets them.
-    const announce = async (text) => (quiet.active() ? quiet.hold(text) : satellite.say(text));
-    const tell = async (text, { speak = true } = {}) => {
+    const announce = async (text, options) => (quiet.active() ? quiet.hold(text) : house.say(text, options));
+    const tell = async (text, { speak = true, speaker } = {}) => {
       audit.add({ source: 'alert', text });
-      await Promise.allSettled([speak && announce(text), notify(config, messages(language).title, text, fetchFn)]);
+      await Promise.allSettled([speak && announce(text, { speaker }), notify(config, messages(language).title, text, fetchFn)]);
     };
-    alarms = createAlarms({ store, timeZone: config.timezone, language, ring: (text) => satellite.say(text, { alarm: true }), tell });
-    spotify = createSpotify(config, { store, fetchFn, pending: spotifyLogin });
+    alarms = createAlarms({ store, timeZone: config.timezone, language, ring: (text, speaker) => house.say(text, { alarm: true, speaker }), tell });
     const player = {
-      play: (urls, title) => satellite.player.play(urls, title),
-      stop: () => satellite.player.stop(),
-      volume: (change) => satellite.player.volume(change),
+      play: (urls, title) => house.player.play(urls, title),
+      stop: () => house.player.stop(),
+      volume: (change) => house.player.volume(change),
     };
-    const lists = createLists(config, { store, fetchFn });
-    const deps = { fetchFn, confirmations, store, alarms, player, lists, quiet, spotify, tell, preview, publish: audio.publish, speakerOnline: () => satellite.status.connected, dial: (number, line) => satellite.dial(number, line) };
+    const shared = createLists(config, { store, fetchFn });
+    const deps = { fetchFn, confirmations, alarms, player, quiet, tell, preview, publish: audio.publish, speakerOnline: () => house.status.connected, dial: (number, line) => house.dial(number, line), house: () => house, intercom: () => intercom };
     const qbit = qbittorrentTools(config, deps);
-    const tools = [jellyfinTools, nextcloudTools, contactTools, vaultisseTools, mailTools, systemTools, reminderTools, newsTools, fileTools,
-      plexTools, arrTools, uptimeKumaTools, homeAssistantTools, genericTools, weatherTools, listTools, calculatorTools, musicTools, spotifyTools, songTools, quietTools]
-      .flatMap((f) => f(config, deps)).concat(qbit);
-    tools.push(...serviceTools(config, deps));
-    tools.push(...briefingTool(tools));
+    /** The tools as one user sees them; without a user, the shared ones. */
+    const toolsFor = (user) => {
+      const cfg = user ? settings.configFor(user) : config;
+      const state = user ? userStore(store, user.id) : store;
+      const own = user ? createLists(cfg, { store: state, fetchFn }) : shared;
+      // The shopping list is the household's; to-dos are each one's.
+      const of = (key) => (key === 'list_shopping' ? shared : own);
+      const lists = { synced: (key) => of(key).synced(key), items: (key) => of(key).items(key), add: (key, item) => of(key).add(key, item), remove: (key, gone) => of(key).remove(key, gone) };
+      const id = user?.id ?? '';
+      if (!spotifyLogins.has(id)) spotifyLogins.set(id, {});
+      const account = createSpotify(cfg, { store: state, fetchFn, pending: spotifyLogins.get(id) });
+      spotifyOf.set(id, account);
+      const mine = { ...deps, store: state, lists, spotify: account, user: user?.id };
+      const list = [jellyfinTools, nextcloudTools, contactTools, vaultisseTools, mailTools, systemTools, reminderTools, newsTools, fileTools,
+        plexTools, arrTools, uptimeKumaTools, homeAssistantTools, genericTools, weatherTools, listTools, calculatorTools, musicTools, spotifyTools, songTools, quietTools, intercomTools]
+        .flatMap((f) => f(cfg, mine)).concat(qbit);
+      list.push(...serviceTools(cfg, mine));
+      list.push(...briefingTool(list));
+      return { cfg, list };
+    };
+    spotifyOf.clear();
+    const { list: tools } = toolsFor(null);
+    const users = settings.userList();
+    const personal = users.map((user) => [user.id, toolsFor(user)]);
     confirmations.pending = null; // never run something requested under the previous settings
     confirmations.language = language;
     /** Stops whatever is sounding. */
     const silence = () => {
       if (alarms.stop()) return true;
-      if (!satellite?.status.playing) return false;
-      satellite.player.stop();
+      if (!house?.status.playing) return house?.stopAll() ?? false;
+      house.player.stop();
       return true;
     };
     const interrupt = (text) => (STOP.test(text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[.!¡]/g, '').trim()) && silence()
       ? messages(language).ok : null);
     handle = createAgent({ config, tools, confirmations, fetchFn, audit, interrupt });
-    satellite?.stop();
+    const agents = new Map(personal.map(([id, { cfg, list }]) => [id, createAgent({ config: cfg, tools: list, confirmations, fetchFn, audit, interrupt })]));
+    people = createPeople({ users, rooms: config.voice.speakers, store, language, audit });
+    /** What is said goes to the agent of whoever is signed in there. */
+    converse = async (text, { source = 'web', room = 'web' } = {}) => {
+      const answer = people.command(text, room);
+      if (answer) {
+        audit.add({ source, text, answer });
+        return answer;
+      }
+      return (agents.get(people.current(room)?.id) ?? handle)(text, { source });
+    };
+    const here = () => house.find(house.origin())?.id ?? 1;
+    house?.close();
     let press;
-    satellite = createSatellite(config.voice, config.voice.echo ? echoKey() : '', {
-      handle: (text) => handle(text, { source: 'voice' }),
-      publish: audio.publish,
-      button: (type) => press(type),
-      // Keeps listening without the wake word after a question or with something to confirm.
-      followUp: (answer) => !(preview.until > Date.now())
-        && (answer.trim().endsWith('?') || Boolean(confirmations.current() && !confirmations.current().phoneOnly)),
-      error: (err) => audit.add({ source: 'voice', text: '(audio)', error: err.message }),
-    }, bridge && { start: bridge });
-    satellite.wanted = config.voice.wakeWord;
-    press = createButtons({ buttons: config.buttons, confirmations, handle, say: satellite.say, audit, silence });
+    const speakers = config.voice.speakers.length ? config.voice.speakers : [{ id: 1, name: '' }];
+    house = createHouse(speakers.map(({ id, name, address }) => ({
+      id,
+      name: address ? name : '',
+      satellite: createSatellite({ ...config.voice, echo: address }, address ? echoKey(id) : '', {
+        handle: (text) => house.run(name, () => converse(text, { source: 'voice', room: id })),
+        relay: (text, pcm) => intercom.relay(name, text, pcm),
+        silent: () => intercom.hangUp(name),
+        publish: audio.publish,
+        button: (type) => house.run(name, () => {
+          const greeting = people.press(id, type);
+          if (!greeting) return press(type);
+          const { satellite } = house.rooms.find((r) => r.id === id);
+          const level = satellite.status.before;
+          // The presses moved the volume: put it back before answering.
+          setTimeout(() => {
+            if (level !== undefined && satellite.status.connected) satellite.player.volume({ level });
+            satellite.say(greeting);
+          }, 700);
+        }),
+        // Keeps listening without the wake word after a question, a call or something to confirm.
+        followUp: (answer) => intercom.waiting(name) || (!(preview.until > Date.now())
+          && (answer.trim().endsWith('?') || Boolean(confirmations.current() && !confirmations.current().phoneOnly))),
+        error: (err) => audit.add({ source: 'voice', text: '(audio)', error: err.message }),
+      }, bridge && { start: bridge }),
+    })));
+    intercom = createIntercom(house, { language, audit });
+    for (const { satellite } of house.rooms) satellite.wanted = config.voice.wakeWord;
+    press = createButtons({ buttons: config.buttons, confirmations, handle: (text, options) => converse(text, { ...options, room: here() }), say: house.say, audit, silence });
     tick = createJobs({ config, store, qbit: qbit.completed, say: announce, audit, fetchFn, alarms });
-    dashboard = createDashboard({ config, tools, store, confirmations, alarms, satellite, audit, lists, quiet, connections: () => testConnections() });
+    dashboard = createDashboard({ config, tools, store, confirmations, alarms, house, people, audit, lists: shared, quiet, connections: () => testConnections() });
   }
   apply();
 
@@ -204,13 +260,36 @@ export function createServer(settings, { fetchFn = fetch, stateFile, logFile, va
       if (route === 'GET /api/log') return send(200, audit.list());
       if (route === 'GET /api/services') return send(200, serviceCards());
       if (route === 'GET /api/voices') return send(200, LANGUAGES);
-      if (route === 'GET /api/echo') return send(200, satellite.status);
-      if (route === 'GET /api/spotify') return send(200, { configured: spotify.configured, connected: spotify.connected() });
+      if (route === 'GET /api/echo') {
+        return send(200, { ...house.status, speakers: house.rooms.filter((r) => r.name).map((r) => ({ name: r.name, connected: r.satellite.status.connected, error: r.satellite.status.error })) });
+      }
+      if (req.method === 'GET' && req.url.startsWith('/api/spotify')) {
+        const account = spotifyOf.get(new URL(req.url, 'http://x').searchParams.get('user') ?? '');
+        return send(200, { configured: Boolean(account?.configured), connected: Boolean(account?.connected()) });
+      }
+      if (route === 'GET /api/users') return send(200, settings.users());
+      if (route === 'POST /api/users' || route === 'POST /api/users/delete') {
+        const remove = route.endsWith('delete');
+        try {
+          const input = JSON.parse(raw);
+          if (remove) { settings.deleteUser(input.id); forgetUser(store, String(input.id)); }
+          else settings.saveUser(input);
+        } catch (err) { return send(400, { error: err.message }); }
+        audit.add({ source: 'web', text: `user ${remove ? 'removed' : 'saved'}` });
+        apply();
+        return send(200, { ok: true });
+      }
       if (route === 'POST /api/spotify/start') {
-        return spotify.configured ? send(200, { url: spotify.authorizeUrl() }) : send(400, { error: 'Save the Client ID first' });
+        const spotify = spotifyOf.get(String(JSON.parse(raw || '{}').user ?? ''));
+        return spotify?.configured ? send(200, { url: spotify.authorizeUrl() }) : send(400, { error: 'Save the Client ID first' });
       }
       if (route === 'POST /api/spotify/finish') {
-        try { await spotify.finish(JSON.parse(raw).address); }
+        try {
+          const input = JSON.parse(raw);
+          const account = spotifyOf.get(String(input.user ?? ''));
+          if (!account) throw new Error('Unknown user');
+          await account.finish(input.address);
+        }
         catch (err) { return send(400, { error: err.message }); }
         audit.add({ source: 'web', text: 'Spotify account connected' });
         return send(200, { ok: true });
@@ -226,7 +305,7 @@ export function createServer(settings, { fetchFn = fetch, stateFile, logFile, va
         return send(200, { ok: true });
       }
       if (route === 'POST /api/echo/sip') {
-        try { satellite.sip(config.sip); }
+        try { house.sip(config.sip); }
         catch (err) { return send(400, { error: err.message }); }
         audit.add({ source: 'web', text: 'SIP account sent to speaker' });
         return send(200, { ok: true });
@@ -256,7 +335,7 @@ export function createServer(settings, { fetchFn = fetch, stateFile, logFile, va
       if (route !== 'POST /api/chat') return send(404, { error: 'not found' });
       const { text } = JSON.parse(raw);
       if (typeof text !== 'string' || !text.trim()) return send(400, { error: 'missing "text"' });
-      send(200, { answer: await handle(text) });
+      send(200, { answer: await converse(text) });
     } catch (err) {
       console.error(err.message);
       send(500, { error: 'internal error' });
@@ -267,7 +346,7 @@ export function createServer(settings, { fetchFn = fetch, stateFile, logFile, va
   const second = setInterval(async () => {
     try {
       await alarms.tick();
-      await quiet.tick({ ringing: alarms.ringing(), speaker: satellite, intro: messages(config.speech.language).whileQuiet });
+      await quiet.tick({ ringing: alarms.ringing(), speaker: house, rooms: house.rooms, intro: messages(config.speech.language).whileQuiet });
       const minute = new Date().toISOString().slice(0, 16);
       for (const routine of dueRoutines(config.routines, new Date(), config.timezone)) {
         const id = `${minute} ${routine.phrase} ${routine.orders}`;
@@ -275,11 +354,11 @@ export function createServer(settings, { fetchFn = fetch, stateFile, logFile, va
         store.set('routineRuns', [...store.get('routineRuns', []), id].slice(-10));
         const answers = [];
         for (const order of orders(routine)) answers.push(await handle(order, { source: 'routine' }));
-        await satellite.say(answers.join(' '));
+        await house.say(answers.join(' '));
       }
     } catch (err) { console.error(`clock: ${err.message}`); }
   }, 1000);
-  server.on('close', () => { clearInterval(timer); clearInterval(second); satellite.stop(); });
+  server.on('close', () => { clearInterval(timer); clearInterval(second); house.close(); });
   return server;
 }
 

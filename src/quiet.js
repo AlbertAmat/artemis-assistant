@@ -49,19 +49,24 @@ export function createQuiet(config, { store, now = Date.now }) {
     },
     hold(text) { store.set('held', [...store.get('held', []), text].slice(-10)); },
     /** Called every second: moves the volume and, when it ends, tells what was held. */
-    async tick({ ringing, speaker, intro }) {
-      if (!speaker.status.connected) return;
-      const lowered = store.get('normalVolume', null);
-      const wanted = api.active() && !ringing;
-      if (wanted && lowered === null && speaker.status.volume > low) {
-        store.set('normalVolume', speaker.status.volume);
-        speaker.player.volume({ level: low });
-      } else if (!wanted && lowered !== null) {
-        store.set('normalVolume', null);
-        speaker.player.volume({ level: lowered });
+    async tick({ ringing, speaker, rooms = [{ id: 1, satellite: speaker }], intro }) {
+      let connected = false;
+      for (const { id, satellite } of rooms) {
+        if (!satellite.status.connected) continue;
+        connected = true;
+        const key = id > 1 ? `normalVolume_${id}` : 'normalVolume';
+        const lowered = store.get(key, null);
+        const wanted = api.active() && !ringing;
+        if (wanted && lowered === null && satellite.status.volume > low) {
+          store.set(key, satellite.status.volume);
+          satellite.player.volume({ level: low });
+        } else if (!wanted && lowered !== null) {
+          store.set(key, null);
+          satellite.player.volume({ level: lowered });
+        }
       }
       const held = store.get('held', []);
-      if (held.length && !api.active()) {
+      if (connected && held.length && !api.active()) {
         store.set('held', []);
         await speaker.say(`${intro} ${held.join(' ')}`);
       }

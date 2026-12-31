@@ -6,7 +6,7 @@ import { nextRepeat } from './time.js';
 const RING_EVERY = 10000;
 const RINGS = 12;
 
-/** ring(text) sounds on the speaker; tell(text) notifies once (phone and activity log). */
+/** ring(text, speaker) sounds where it was asked for; tell(text) notifies once (phone and activity log). */
 export function createAlarms({ store, timeZone, language, ring, tell, now = Date.now }) {
   const say = messages(language);
   let ringing = null; // { item, left, next }
@@ -40,16 +40,16 @@ export function createAlarms({ store, timeZone, language, ring, tell, now = Date
           last = { ...item, rang: now() };
           const text = say.reminderDue(item.name ? `${item.text} ${item.name}` : item.text);
           if (item.kind === 'timer' || item.kind === 'alarm') {
-            ringing = { text, left: RINGS, next: 0 };
+            ringing = { text, speaker: item.speaker, left: RINGS, next: 0 };
             await tell(text, { speak: false });
-          } else await tell(text);
+          } else await tell(text, { speaker: item.speaker });
         }
       }
       if (ringing && now() >= ringing.next) {
         ringing.next = now() + RING_EVERY;
-        const { text } = ringing;
+        const { text, speaker } = ringing;
         if (--ringing.left <= 0) ringing = null;
-        await ring(text);
+        await ring(text, speaker);
       }
     },
   };

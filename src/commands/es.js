@@ -35,6 +35,7 @@ const MUSIC = '(?:musica|radio|emisora|cancion)';
 export default {
   numbers,
   weekdays,
+  session: { login: /^(?:soy|inicia(?:r)? sesion (?:como |de )?|cambia (?:de usuario )?a) ?(.+)$/, logout: /^(?:cerrar|cierra|salir de)(?: la| mi)? sesion$/, who: /^quien soy$/ },
   fillers: {
     before: [
       /^(?:oye|oiga|eh|venga|va(?=,)|vale|a ver|bueno|porfa|por favor|porfi|y|ahora)[\s,]+/,
@@ -126,6 +127,8 @@ export default {
     quietOn: [`(?:(?:activa|pon|enciende) (?:el )?(?:modo )?no (?:me )?molest(?:ar|es)|(?:modo )?no (?:me )?molest(?:ar|es))(?: (?:durante|por) ${DURATION}| hasta las (?<h>${HOUR})(?:[:.](?<m>\\d\\d))?(?: de la (?:manana|tarde|noche))?)?`],
     quietOff: [`(?:(?:desactiva|quita|apaga|desconecta) (?:el )?(?:modo )?no molestar|ya (?:me )?puedes molestar)`],
     quietStatus: [`(?:esta (?:activado|puesto) (?:el )?(?:modo )?no molestar|(?:estado del )?(?:modo )?no molestar esta (?:activado|puesto))`],
+    intercom: [`(?:habla(?:r)? con|(?:abre )?(?:el )?(?:intercomunicador|telefonillo|walkie(?: talkie)?) (?:con )?|llama al altavoz de) (?:(?:la|el) )?(?<room>.+)`],
+    announce: [`(?:anuncia|avisa|di)(?: (?:en (?:la |el )?|a )(?<room>.+?))? que (?<message>.+)`],
     songPreview: [`(?:(?:ponme|pon|reproduce|dejame (?:oir|escuchar)|quiero (?:oir|escuchar)) (?:un (?:trozo|poco|fragmento|cacho)|la parte (?:del medio|central))|dejame (?:oirla|escucharla)|quiero (?:oirla|escucharla))(?: de (?:la|esa|esta) cancion)?(?: antes(?: de (?:descargarla|descargar|bajarla))?)?`],
     song: [`(?:(?:${FIND}) (?:y )?)?${GET} (?:(?:la|una|esta) )?cancion (?:de )?(?<query>.+)`, `${FIND} (?:(?:la|una) )?cancion (?:de )?(?<query>.+?) y (?:descargala|bajatela|bajala)`],
     spotifyArtist: [`(?:pon(?:me)?|reproduce) (?:(?:la )?(?:musica|canciones) de |algo de )(?<query>.+) (?:en|de) spotify`],
@@ -167,7 +170,7 @@ export default {
   },
 
   examples: {
-    quietOn: 'no me molestes hasta las 8', song: 'descarga la canción Mediterráneo de Serrat', spotifyPlay: 'pon Mediterráneo en Spotify', snooze: 'pospón 5 minutos', alarmRepeat: 'pon una alarma de lunes a viernes a las 7', weather: 'qué tiempo hará mañana', listAdd: 'añade leche a la lista de la compra',
+    quietOn: 'no me molestes hasta las 8', song: 'descarga la canción Mediterráneo de Serrat', spotifyPlay: 'pon Mediterráneo en Spotify', intercom: 'habla con la cocina', announce: 'anuncia en la cocina que la cena está lista', snooze: 'pospón 5 minutos', alarmRepeat: 'pon una alarma de lunes a viernes a las 7', weather: 'qué tiempo hará mañana', listAdd: 'añade leche a la lista de la compra',
     listShow: 'qué hay en la lista de la compra', noteAdd: 'apunta que el coche está en la planta 2', noteSearch: 'qué apunté sobre el coche', calculate: 'cuánto es el 15 % de 80',
     convert: 'cuántas millas son 10 kilómetros', playRadio: 'pon la radio jazz', playMusic: 'pon música de Serrat', birthdays: 'próximos cumpleaños',
     briefing: 'resumen del día', cancelReminders: 'cancela los avisos', listReminders: 'qué avisos tengo', timer: 'temporizador de 10 minutos',

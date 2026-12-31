@@ -95,7 +95,9 @@ async def session(host, port, key, commands):
         if name == "event":
             client.send_voice_assistant_event(Ev[command["type"]], command.get("data"))
         elif name == "announce":
-            await client.send_voice_assistant_announcement_await_response(command["url"], 60, command.get("text", ""))
+            await client.send_voice_assistant_announcement_await_response(
+                command["url"], 60, command.get("text", ""), preannounce_media_id=command.get("pre", ""),
+                start_conversation=command.get("listen", False))
         elif name in ("play", "stop_media", "volume"):
             if player is None:
                 raise RuntimeError("this speaker has no media player")
