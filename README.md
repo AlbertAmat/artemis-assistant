@@ -226,6 +226,7 @@ Tokens are stored encrypted, are never sent back to the browser and only travel 
 
 ### Notes on some services
 
+- **Verification codes:** set `MAIL_CODES` to `true` in the Mail card to ask "tell me the verification code". It reads mail of the last 15 minutes, picks the code without any AI and does not write it to the activity log. **Anyone who can talk to the speaker can hear your codes**, so it is off by default.
 - **Mail:** Proton Mail works through Proton Mail Bridge (paid plan). `MAIL_SELF_SIGNED=true` skips certificate verification.
 - **Unraid:** use a read-only API key.
 - **Backups:** call this at the end of your backup script:

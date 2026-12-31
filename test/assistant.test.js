@@ -19,6 +19,7 @@ import { weatherTools } from '../src/tools/weather.js';
 import { musicTools, parseStations } from '../src/tools/music.js';
 import { daysToBirthday } from '../src/tools/contacts.js';
 import { dueRoutines } from '../src/routines.js';
+import { extractCode, mailTools } from '../src/tools/mail.js';
 
 const timeZone = 'Europe/Madrid';
 const memoryStore = (data = {}) => ({ data, get: (k, d) => data[k] ?? d, set: (k, v) => { data[k] = v; } });
@@ -217,4 +218,23 @@ test('dashboard: needs a session, shows what runs and removes on request', async
     server.closeAllConnections();
     server.close();
   }
+});
+
+test('verification codes: found next to the right words, opt-in and never logged', async () => {
+  assert.equal(extractCode('Your verification code is 482913. It expires in 10 minutes.'), '482913');
+  assert.equal(extractCode('Tu código de seguridad: 123 456'), '123456');
+  assert.equal(extractCode('G-904211 is your Google verification code'), '904211');
+  assert.equal(extractCode('Security notice © 2026 Example. Your code: 7731'), '7731');
+  assert.equal(extractCode('Invoice 20260012 total 1234,50 EUR'), null);
+  assert.equal(extractCode('Your code is at https://example.com/123456'), null);
+  const env = { MAIL_HOST: 'mail', MAIL_USER: 'u', MAIL_PASSWORD: 'p' };
+  assert.ok(!mailTools(loadConfig(env), {}).some((t) => t.name === 'mail_code'));
+  assert.ok(mailTools(loadConfig({ ...env, MAIL_CODES: 'true' }), {}).some((t) => t.name === 'mail_code'));
+  const logged = [];
+  const agent = createAgent({
+    config: loadConfig({ ASSISTANT_MODE: 'commands' }), confirmations: new Confirmations(), audit: { add: (e) => logged.push(e) },
+    tools: [{ name: 'mail_code', parameters: { required: [] }, run: async () => ({ final: 'El código es 4 8 2.' }) }],
+  });
+  assert.equal(await agent('dime el código de verificación que me acaba de llegar en el correo electrónico'), 'El código es 4 8 2.');
+  assert.doesNotMatch(JSON.stringify(logged), /4 8 2/);
 });

@@ -28,7 +28,7 @@ const CARDS = {
     ['Uptime Kuma', 'Monitors and outage alerts', [['UPTIMEKUMA_URL', 'URL'], ['UPTIMEKUMA_API_KEY', 'API key']]],
     ['Home Assistant', 'Lights, plugs and sensors', [['HOMEASSISTANT_URL', 'URL'], ['HOMEASSISTANT_TOKEN', 'Long-lived access token']]],
     ['Nextcloud', 'Calendar, contacts and files', [['NEXTCLOUD_URL', 'URL'], ['NEXTCLOUD_USER', 'Username'], ['NEXTCLOUD_APP_PASSWORD', 'App password'], ['NEXTCLOUD_CALENDAR', 'Calendar', 'personal']]],
-    ['Mail', 'Read and send through IMAP/SMTP', [['MAIL_HOST', 'Host'], ['MAIL_IMAP_PORT', 'IMAP port', '1143'], ['MAIL_SMTP_PORT', 'SMTP port', '1025'], ['MAIL_USER', 'Username'], ['MAIL_PASSWORD', 'Password'], ['MAIL_SELF_SIGNED', 'Accept self-signed certificate (true/false)', 'false']]],
+    ['Mail', 'Read and send through IMAP/SMTP', [['MAIL_HOST', 'Host'], ['MAIL_IMAP_PORT', 'IMAP port', '1143'], ['MAIL_SMTP_PORT', 'SMTP port', '1025'], ['MAIL_USER', 'Username'], ['MAIL_PASSWORD', 'Password'], ['MAIL_SELF_SIGNED', 'Accept self-signed certificate (true/false)', 'false'], ['MAIL_CODES', 'Say verification codes aloud (true/false)', 'false']]],
     ['ntfy', 'Phone notifications and confirmations', [['NTFY_URL', 'URL'], ['NTFY_TOPIC', 'Topic'], ['NTFY_TOKEN', 'Token']]],
     ['Vaultisse', 'Health checks and stats', [['VAULTISSE_URL', 'URL'], ['VAULTISSE_STATS_URL', 'Stats URL'], ['VAULTISSE_STATS_TOKEN', 'Stats token']]],
     ['Unraid', 'Array, disks and containers', [['UNRAID_URL', 'URL'], ['UNRAID_API_KEY', 'API key (read only)']]],

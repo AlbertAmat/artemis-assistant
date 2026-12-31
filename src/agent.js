@@ -15,7 +15,11 @@ export function createAgent({ config, tools, confirmations, fetchFn, audit, inte
   return (text, { source = 'web' } = {}) => {
     const actions = [];
     const result = queue.then(() => handle(text, actions)).then(
-      (answer) => { audit?.add({ source, text, actions, answer }); return answer; },
+      (answer) => {
+        const secret = actions.some((a) => a.tool === 'mail_code');
+        audit?.add({ source, text, actions, answer: secret ? '(verification code, not logged)' : answer });
+        return answer;
+      },
       (err) => { audit?.add({ source, text, actions, error: err.message }); throw err; });
     queue = result.catch(() => {});
     return result;

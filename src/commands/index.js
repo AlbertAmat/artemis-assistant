@@ -178,6 +178,7 @@ const INTENTS = [
     return when ? { args: { title: g.title, start: when.toISOString() } } : { error: ctx.say.badTime };
   }],
   ['agenda', 'list_events', agenda],
+  ['mailCode', 'mail_code', none],
   ['mail', 'unread_mail', none],
   ['news', 'news', none],
   ['plexRefresh', 'plex_refresh', none],

@@ -69,6 +69,7 @@ export default {
     remindAt: [`${ME}(?: ${DAY()})? ${CLOCK}(?: ${DAY('day2')})? (?:to |that |about )?(?<text>.+)`, `${ME} (?:to |that |about )?(?<text>.+?)(?: ${DAY()})? ${CLOCK}(?: ${DAY('day2')})?`],
     createEvent: [`(?:add|create|put|schedule|note)(?: (?:an? )?(?:event|appointment))? (?<title>.+?)(?: (?:to|in|on) (?:the|my) (?:calendar|agenda))?(?: ${DAY()})? ${CLOCK}(?: ${DAY('day2')})?`],
     agenda: [`(?:what (?:do i have|do we have|have i got)(?: (?:on|in) (?:the|my) (?:calendar|agenda)| planned)?|what's on|(?:my |the )?(?:agenda|calendar|schedule)|(?:my )?(?:events|appointments)|do i have anything)(?: (?:for|on))?(?: (?<day>${dayWords}|this week|the week))?`],
+    mailCode: [`(?:(?:tell me|read(?: me)?|give me|what(?:'s| is)) )?(?:the |my )?(?:verification |security |login |confirmation )?code(?: that)?(?: i)?(?: (?:just arrived|just got|received|was sent|i was sent))?(?: (?:in|by|to) (?:the |my )?(?:email|mail|inbox))?`],
     mail: [
       '(?:(?:read(?: me)?|check|show) )?(?:(?:the|my) )?(?:unread |new )?(?:e-?mails?|mail|inbox)',
       '(?:do i have |is there )?(?:any )?(?:new |unread )?(?:e-?mails?|mail)',
@@ -157,7 +158,7 @@ export default {
     briefing: 'daily briefing', cancelReminders: 'cancel my reminders', listReminders: 'what reminders do I have', timer: 'set a timer for 10 minutes',
     alarm: 'set an alarm tomorrow at 7', wake: 'wake me up at half past seven', remindIn: 'remind me to take out the rubbish in 2 hours',
     remindAt: 'remind me to call mum tomorrow at 6 pm', createEvent: 'add dentist on friday at half past ten', agenda: 'what do I have tomorrow',
-    mail: 'do I have new mail', news: 'news', plexRefresh: 'refresh Plex', jellyfinRefresh: 'refresh Jellyfin', plexSearch: 'find Dune in Plex',
+    mailCode: 'tell me the verification code', mail: 'do I have new mail', news: 'news', plexRefresh: 'refresh Plex', jellyfinRefresh: 'refresh Jellyfin', plexSearch: 'find Dune in Plex',
     plexPlaying: 'who is watching Plex', upcoming: 'what is coming out this week', queue: 'how are the downloads going', download: 'download number 2',
     torrents: 'download Big Buck Bunny', files: 'find the file invoice', contact: "what is Ana's phone number", call: 'call Ana',
     uptime: 'is everything ok', server: 'how is the server', ups: 'how is the UPS', backup: 'when was the last backup', vaultisse: 'is Vaultisse working',

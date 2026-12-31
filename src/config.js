@@ -34,7 +34,7 @@ export function loadConfig(env = process.env) {
     sip: { server: env.SIP_SERVER, username: env.SIP_USER, password: env.SIP_PASSWORD, transport: env.SIP_TRANSPORT },
     mail: {
       host: env.MAIL_HOST, imapPort: Number(env.MAIL_IMAP_PORT) || 1143, smtpPort: Number(env.MAIL_SMTP_PORT) || 1025,
-      user: env.MAIL_USER, password: env.MAIL_PASSWORD, selfSigned: env.MAIL_SELF_SIGNED === 'true',
+      user: env.MAIL_USER, password: env.MAIL_PASSWORD, selfSigned: env.MAIL_SELF_SIGNED === 'true', codes: env.MAIL_CODES === 'true',
     },
     unraid: { url: env.UNRAID_URL, apiKey: env.UNRAID_API_KEY },
     ups: { address: env.UPS_ADDRESS },

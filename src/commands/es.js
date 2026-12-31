@@ -70,6 +70,7 @@ export default {
     remindAt: [`${ME}(?: ${DAY()})? ${CLOCK}(?: ${DAY('day2')})? (?:que |de )?(?<text>.+)`, `${ME} (?:que |de )?(?<text>.+?)(?: ${DAY()})? ${CLOCK}(?: ${DAY('day2')})?`],
     createEvent: [`(?:apunta(?:me)?|anota(?:me)?|agenda(?:me)?|anade|crea(?: un)? (?:evento|cita)|pon en (?:el calendario|la agenda)) (?<title>.+?)(?: para)?(?: ${DAY()})? ${CLOCK}(?: ${DAY('day2')})?`],
     agenda: [`(?:que (?:tengo|tenemos|hay)(?: (?:en (?:la agenda|el calendario)|apuntado|previsto))?|(?:mi |la )?agenda|(?:mis |los )?(?:eventos|citas)|tengo algo)(?: (?:para|de))?(?: (?<day>${dayWords}|esta semana|la semana))?`],
+    mailCode: [`(?:(?:dime|lee(?:me)?|dame|cual es) )?(?:el |mi )?codigo(?: de (?:verificacion|seguridad|acceso|confirmacion))?(?: que)?(?: me)?(?: (?:acaba de llegar|ha llegado|han enviado|han mandado|llego))?(?: (?:en|al|por) (?:el |mi )?(?:correo|mail|e-?mail)(?: electronico)?)?`],
     mail: [
       '(?:(?:lee(?:me)?|leer|mira|revisa|comprueba) )?(?:(?:el|mi|los|mis) )?(?:correos?|e?-?mails?)(?: sin leer| nuevos)?',
       '(?:tengo |hay )?(?:algun |algo de )?(?:correos?|e?mails?)(?: nuevos?| sin leer)?',
@@ -160,7 +161,7 @@ export default {
     briefing: 'resumen del día', cancelReminders: 'cancela los avisos', listReminders: 'qué avisos tengo', timer: 'temporizador de 10 minutos',
     alarm: 'pon una alarma mañana a las 7', wake: 'despiértame a las 7 y media', remindIn: 'recuérdame sacar la basura en 2 horas',
     remindAt: 'recuérdame llamar a mamá mañana a las 6 de la tarde', createEvent: 'apunta dentista el viernes a las 10 y media', agenda: 'qué tengo mañana',
-    mail: 'tengo correo nuevo', news: 'noticias', plexRefresh: 'actualiza Plex', jellyfinRefresh: 'actualiza Jellyfin', plexSearch: 'busca Dune en Plex',
+    mailCode: 'dime el código de verificación que me ha llegado al correo', mail: 'tengo correo nuevo', news: 'noticias', plexRefresh: 'actualiza Plex', jellyfinRefresh: 'actualiza Jellyfin', plexSearch: 'busca Dune en Plex',
     plexPlaying: 'quién está viendo Plex', upcoming: 'qué se estrena esta semana', queue: 'cómo van las descargas', download: 'descarga el 2',
     torrents: 'descarga Big Buck Bunny', files: 'busca el archivo factura', contact: 'cuál es el teléfono de Ana', call: 'llama a Ana',
     uptime: 'va todo bien', server: 'cómo está el servidor', ups: 'cómo está el SAI', backup: 'cuándo fue la última copia', vaultisse: 'funciona Vaultisse',

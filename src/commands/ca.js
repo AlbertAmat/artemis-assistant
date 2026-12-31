@@ -71,6 +71,7 @@ export default {
     remindAt: [`${ME}(?: ${DAY()})? ${CLOCK}(?: ${DAY('day2')})? (?:que |de |d')?(?<text>.+)`, `${ME} (?:que |de |d')?(?<text>.+?)(?: ${DAY()})? ${CLOCK}(?: ${DAY('day2')})?`],
     createEvent: [`(?:apunta(?:'m)?|anota(?:'m)?|agenda(?:'m)?|afegeix|crea(?: un)? (?:esdeveniment|cita)|posa (?:al calendari|a l'agenda)) (?<title>.+?)(?: per)?(?: ${DAY()})? ${CLOCK}(?: ${DAY('day2')})?`],
     agenda: [`(?:que (?:tinc|tenim|hi ha)(?: (?:a l'agenda|al calendari|apuntat|previst))?|(?:la meva |la )?agenda|l'agenda|(?:els meus |els )?esdeveniments|(?:les meves |les )?cites|tinc alguna cosa)(?: (?:per|per a|de))?(?: (?<day>${dayWords}|aquesta setmana|la setmana))?`],
+    mailCode: [`(?:(?:digue'm|digues-me|llegeix(?:-me)?|dona'm|quin es) )?(?:el )?codi(?: de (?:verificacio|seguretat|acces|confirmacio))?(?: que)?(?: m')?(?: ?(?:acaba d'arribar|ha arribat|han enviat|arribat))?(?: (?:al|per|en el) (?:meu )?(?:correu|mail|e-?mail)(?: electronic)?)?`],
     mail: [
       "(?:(?:llegeix(?:-me)?|llegir|mira|revisa|comprova) )?(?:(?:el|els|els meus|el meu) )?(?:correus?|e?-?mails?)(?: sense llegir| nous)?",
       '(?:tinc |hi ha )?(?:algun |algun nou )?(?:correus?|e?mails?)(?: nous?| sense llegir)?',
@@ -160,7 +161,7 @@ export default {
     briefing: 'resum del dia', cancelReminders: 'cancel·la els avisos', listReminders: 'quins avisos tinc', timer: 'temporitzador de 10 minuts',
     alarm: 'posa una alarma demà a les 7', wake: "desperta'm a dos quarts de vuit", remindIn: "recorda'm treure les escombraries d'aquí a 2 hores",
     remindAt: "recorda'm trucar a la mare demà a les 6 de la tarda", createEvent: 'apunta dentista divendres a les 10 i mitja', agenda: 'què tinc demà',
-    mail: 'tinc correu nou', news: 'notícies', plexRefresh: 'actualitza Plex', jellyfinRefresh: 'actualitza Jellyfin', plexSearch: 'busca Dune al Plex',
+    mailCode: "digue'm el codi de verificació que m'ha arribat al correu", mail: 'tinc correu nou', news: 'notícies', plexRefresh: 'actualitza Plex', jellyfinRefresh: 'actualitza Jellyfin', plexSearch: 'busca Dune al Plex',
     plexPlaying: 'qui està mirant Plex', upcoming: "què s'estrena aquesta setmana", queue: 'com van les descàrregues', download: 'descarrega el 2',
     torrents: 'descarrega Big Buck Bunny', files: "busca l'arxiu factura", contact: "quin és el telèfon de l'Anna", call: 'truca a la mare',
     uptime: 'va tot bé', server: 'com està el servidor', ups: 'com està el SAI', backup: "quan va ser l'última còpia", vaultisse: 'funciona Vaultisse',
