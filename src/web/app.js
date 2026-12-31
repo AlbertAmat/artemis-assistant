@@ -28,9 +28,9 @@ const CARDS = {
   ],
   voice: [
     ['Language and voice', 'What it understands and how it sounds. A new voice is downloaded the first time.', [['LANGUAGE_CODE', 'Language'], ['PIPER_VOICE', 'Voice']]],
-    ['Echo', 'ESPHome voice satellite', [['ECHO_ADDRESS', 'Address', '192.168.1.20:6053'], ['WAKE_WORD', 'Wake word', 'okay_nabu'], ['VAD_THRESHOLD', 'Voice detection threshold', '500']]],
+    ['Speaker', 'ESPHome voice satellite', [['ECHO_ADDRESS', 'Address', '192.168.1.20:6053'], ['WAKE_WORD', 'Wake word', 'okay_nabu'], ['VAD_THRESHOLD', 'Voice detection threshold', '500']]],
     ['Speech engines', 'Whisper and Piper', [['WHISPER_ADDRESS', 'Whisper address'], ['PIPER_ADDRESS', 'Piper address']]],
-    ['SIP calls', 'Phone account for the Echo', [['SIP_SERVER', 'Server'], ['SIP_USER', 'Username'], ['SIP_PASSWORD', 'Password'], ['SIP_TRANSPORT', 'Transport (tls, tcp, udp)', 'tls'], ['CALL_ASK_LINE', 'Which phone to call with']]],
+    ['SIP calls', 'Phone account for the speaker (TECHO5 only)', [['SIP_SERVER', 'Server'], ['SIP_USER', 'Username'], ['SIP_PASSWORD', 'Password'], ['SIP_TRANSPORT', 'Transport (tls, tcp, udp)', 'tls'], ['CALL_ASK_LINE', 'Which phone to call with']]],
     ['Buttons', 'Phrases run by holding a button', [['BUTTON_ACTION_HOLD', 'Idle: hold action'], ['BUTTON_VOL_UP_HOLD', 'Idle: hold volume up'], ['BUTTON_VOL_DOWN_HOLD', 'Idle: hold volume down'], ['PENDING_ACTION_HOLD', 'Pending: hold action', 'cancel'], ['PENDING_VOL_UP_HOLD', 'Pending: hold volume up', 'confirm'], ['PENDING_VOL_DOWN_HOLD', 'Pending: hold volume down', 'cancel']]],
   ],
 };

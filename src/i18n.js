@@ -64,7 +64,7 @@ const MESSAGES = {
     via: { mine: ' with your phone', server: ' with the server phone' },
     callSummary: (who, number, via) => `Call ${who} (${number})${via}`,
     askCall: (name, via) => `Shall I call ${name}${via}? Say "confirm" or "cancel".`,
-    echoOffline: 'The Echo is not connected.',
+    echoOffline: 'The speaker is not connected.',
 
     invalidDate: 'Invalid date: use ISO 8601 with a time zone, e.g. 2027-01-05T10:00:00+01:00',
     eventCreated: (title) => `Event "${title}" created.`,
@@ -173,7 +173,7 @@ const MESSAGES = {
     via: { mine: ' con tu móvil', server: ' con el móvil del servidor' },
     callSummary: (who, number, via) => `Llamar a ${who} (${number})${via}`,
     askCall: (name, via) => `¿Llamo a ${name}${via}? Di "confirmo" o "cancela".`,
-    echoOffline: 'El Echo no está conectado.',
+    echoOffline: 'El altavoz no está conectado.',
 
     invalidDate: 'Fecha no válida: usa ISO 8601 con zona, p. ej. 2027-01-05T10:00:00+01:00',
     eventCreated: (title) => `Evento "${title}" creado.`,
@@ -282,7 +282,7 @@ const MESSAGES = {
     via: { mine: ' amb el teu mòbil', server: ' amb el mòbil del servidor' },
     callSummary: (who, number, via) => `Trucar a ${who} (${number})${via}`,
     askCall: (name, via) => `Truco a ${name}${via}? Digues "confirmo" o "cancel·la".`,
-    echoOffline: "L'Echo no està connectat.",
+    echoOffline: "L'altaveu no està connectat.",
 
     invalidDate: 'Data no vàlida: fes servir ISO 8601 amb zona, p. ex. 2027-01-05T10:00:00+01:00',
     eventCreated: (title) => `Esdeveniment "${title}" creat.`,

@@ -1,10 +1,10 @@
 # Contributing
 
-Thanks for helping people get Alexa off their Echo. You can help without owning one: the web chat runs every command by text.
+Thanks for helping people have a voice assistant that stays at home. You can help without owning a speaker: the web chat runs every command by text.
 
 ## Ways to help
 
-- **Try it on a real Echo** and tell us what happened. This is what the project needs most.
+- **Try it on a real speaker** (any ESPHome voice satellite) and tell us what happened. This is what the project needs most.
 - **Report a phrasing that is not understood.** Include the language and the exact text shown under **Activity**.
 - **Test an integration** against your own service.
 - **Add a language** or an integration.

@@ -37,7 +37,7 @@ export function createSatellite(voice, key, hooks, { log = console, start = star
     return out.at(-1).data.text?.trim() ?? '';
   }
 
-  /** Synthesizes with Piper and returns the URL the Echo will download. */
+  /** Synthesizes with Piper and returns the URL the speaker will download. */
   async function speech(text) {
     const out = await exchange(voice.piper, 10200, [encode('synthesize', { text })], (e) => e.type === 'audio-stop');
     const chunks = out.filter((e) => e.type === 'audio-chunk');
@@ -123,9 +123,9 @@ export function createSatellite(voice, key, hooks, { log = console, start = star
       try { send({ cmd: 'announce', url: await speech(text), text }); }
       catch (err) { log.error(`voice: ${err.message}`); }
     },
-    /** Stores the SIP account on the Echo (empty user = sign out). */
+    /** Stores the SIP account on the speaker (empty user = sign out). */
     sip({ server, username, password, transport }) {
-      if (!status.connected || !status.canCall) throw new Error('The Echo is not connected');
+      if (!status.connected || !status.canCall) throw new Error('The speaker is not connected');
       send({ cmd: 'sip', account: { server: server ?? '', username: username ?? '', password: password ?? '', auth_id: '', outbound_proxy: '', transport: transport ?? '' } });
     },
     dial(number, line) {

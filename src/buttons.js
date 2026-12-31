@@ -1,6 +1,6 @@
 import { messages } from './i18n.js';
 
-/** Gestures the Echo reports that can be assigned (it keeps the short action press for itself). */
+/** Gestures the speaker reports that can be assigned (it keeps the short action press for itself). */
 export const GESTURES = { action_hold: 'ACTION_HOLD', volume_up_hold: 'VOL_UP_HOLD', volume_down_hold: 'VOL_DOWN_HOLD' };
 
 export function createButtons({ buttons, confirmations, handle, say, audit, log = console }) {

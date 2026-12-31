@@ -152,7 +152,7 @@ export function createServer(settings, { fetchFn = fetch, stateFile, logFile, va
       if (route === 'POST /api/echo/sip') {
         try { satellite.sip(config.sip); }
         catch (err) { return send(400, { error: err.message }); }
-        audit.add({ source: 'web', text: 'SIP account sent to Echo' });
+        audit.add({ source: 'web', text: 'SIP account sent to speaker' });
         return send(200, { ok: true });
       }
       if (route === 'POST /api/settings') {

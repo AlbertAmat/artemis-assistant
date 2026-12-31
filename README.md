@@ -2,9 +2,9 @@
 
 # Artemis Assistant
 
-**Your Echo, without Alexa.**
+**A voice assistant that stays at home.**
 
-An open-source, self-hosted voice assistant for the Echo Dot 5th generation running [TECHO5](https://github.com/HuskerMinion/techo5) instead of Fire OS.
+An open-source, self-hosted alternative to Alexa for any [ESPHome voice speaker](#connect-a-speaker), including an Echo Dot freed from Fire OS.
 One Docker container, **English, Spanish and Catalan**, no GPU and no AI model required.
 
 [![Docker image](https://github.com/AlbertAmat/artemis-assistant/actions/workflows/docker.yml/badge.svg)](https://github.com/AlbertAmat/artemis-assistant/actions/workflows/docker.yml)
@@ -12,13 +12,13 @@ One Docker container, **English, Spanish and Catalan**, no GPU and no AI model r
 ![Node 20+](https://img.shields.io/badge/node-20%2B-339933)
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 
-[Quick start](#quick-start) · [What you can say](#what-you-can-say) · [Integrations](#integrations) · [Set up the Echo](#set-up-the-echo) · [Roadmap](#roadmap) · [Contributing](CONTRIBUTING.md)
+[Quick start](#quick-start) · [What you can say](#what-you-can-say) · [Integrations](#integrations) · [Connect a speaker](#connect-a-speaker) · [Roadmap](#roadmap) · [Contributing](CONTRIBUTING.md)
 
 </div>
 
 ![Chat](docs/chat.png)
 
-> **Project status: early.** The test suite passes and the container starts and understands commands in all three languages, but it has **not yet been tried with a real Echo** or against the real services. Expect rough edges, and please [report them](https://github.com/AlbertAmat/artemis-assistant/issues).
+> **Project status: early.** The test suite passes and the container starts and understands commands in all three languages, but it has **not yet been tried with a real speaker** or against the real services. Expect rough edges, and please [report them](https://github.com/AlbertAmat/artemis-assistant/issues).
 
 ## Why
 
@@ -29,7 +29,7 @@ One Docker container, **English, Spanish and Catalan**, no GPU and no AI model r
 
 ```mermaid
 flowchart LR
-  echo[Echo Dot with TECHO5] <-->|ESPHome API| app
+  speaker[ESPHome voice speaker] <-->|ESPHome API| app
   subgraph app[One container on your server]
     stt[Whisper] --> brain[Fixed commands or Ollama] --> tts[Piper]
   end
@@ -37,7 +37,7 @@ flowchart LR
   browser[Web UI] <--> app
 ```
 
-You do not need an Echo to try it: the web chat does everything by text.
+You do not need a speaker to try it: the web chat does everything by text.
 
 ## Quick start
 
@@ -155,151 +155,52 @@ Tokens are stored encrypted, are never sent back to the browser and only travel 
   `curl -fsS -X POST -H "Authorization: Bearer HEARTBEAT_TOKEN" http://SERVER_IP:8787/heartbeat/borg`
 - **Vaultisse:** the stats URL must return JSON, for example `{"users": 12}`.
 
-## Set up the Echo
+## Connect a speaker
 
-Echo Dot 5th generation with TECHO5, no Fire OS.
+The assistant talks the [ESPHome voice assistant](https://esphome.io/components/voice_assistant.html) protocol, so it is not tied to one device. A speaker needs:
 
-> **Warning: this can brick your Echo.** The steps were checked against TECHO5's code (30 December 2026, version `dot-v1.0.120`) but **not tried on a real Echo** with this assistant. TECHO5 is third-party software that has not been fully audited here. Some low-level Amazon boot code remains. Follow them at your own risk.
+- ESPHome's `voice_assistant` component with a microphone and a speaker or media player.
+- **A wake word detected on the device** (`micro_wake_word`) or a button. Server-side wake word detection is not supported.
+- The native API with encryption and **no key set**, so the assistant can give the device its own on first connection:
 
-The assistant connects straight to the Echo and gives it **its own encryption key**, so the Echo must arrive **without one**. That is why it is installed with `--for-someone-else`.
-
-### 1. What you need
-
-- An Echo Dot 5 and its charger (it powers the whole process). Check the model: **without clock** C2N6L4 (`cannoli`) or **with clock** C4E8S3 (`cheesecake`, far less tested).
-- A Linux PC (for example Ubuntu) and a USB data cable, plugged straight into the PC, no hubs.
-- Three soldered wires or a pogo-pin adapter on the USB pads under the rubber base: **D+, D- and GND**. Leave 5 V unconnected and covered. [Which pad is which](https://github.com/Gamer92000/firebreak/blob/main/docs/cannoli.md#connect-usb). With `FLEX SIDE` up, in the 3×3 grid: **GND** is the centre, **D-** right below it and **D+** bottom left. **Cover the pad right of the centre**: on the clock model it carries 12 V. Solder with the Echo unplugged.
-- The assistant already installed and running.
-
-**Do not connect the Echo to Wi-Fi before installing:** Amazon could update it. Do not unplug anything while it is being written.
-
-### 2. Prepare the PC
-
-```bash
-sudo apt install git python3 curl adb fastboot libusb-1.0-0
-curl -LsSf https://astral.sh/uv/install.sh | sh
-. "$HOME/.local/bin/env"
-
-git clone https://github.com/Gamer92000/firebreak
-git clone https://github.com/HuskerMinion/techo5
-git clone https://github.com/HuskerMinion/techo5-dot
-
-sudo groupadd -f plugdev
-sudo install -m 644 firebreak/contrib/73-cannoli.rules firebreak/contrib/73-cheesecake.rules /etc/udev/rules.d/
-echo 'SUBSYSTEM=="tty", ATTRS{idVendor}=="1d6b", ATTRS{idProduct}=="0104", MODE="0660", GROUP="dialout", TAG+="uaccess", ENV{ID_MM_DEVICE_IGNORE}="1"' | sudo tee /etc/udev/rules.d/72-techo5.rules
-sudo udevadm control --reload-rules && sudo udevadm trigger
-sudo usermod -aG plugdev,dialout "$USER"
+```yaml
+api:
+  encryption:
 ```
 
-Log out and back in. Download `techo5-cannoli-rootfs-<version>.tar.gz` from the [latest release](https://github.com/HuskerMinion/techo5-dot/releases/latest) into the folder that holds the three projects (same file for both models).
+| Device | Notes |
+|---|---|
+| Echo Dot 5th generation with TECHO5 | [Step-by-step guide](docs/echo-dot.md). Adds phone calls and button actions |
+| Other ESPHome voice satellites (ESP32-S3 boards and ready-made speakers) | Should work if they meet the above |
 
-### 3. Unlock
+**None of them has been tried yet.** If you connect one, please [tell us how it went](https://github.com/AlbertAmat/artemis-assistant/issues/new/choose).
 
-```bash
-cd firebreak
-uv run firebreak unlock --device cannoli       # with clock: --device cheesecake
-```
-
-Do what it asks, then check:
-
-```bash
-adb devices
-export DOT_SERIAL=$(adb get-serialno)
-adb shell getprop ro.build.lab126.build        # must be 8349 or 8888
-```
-
-- Without clock, on an old Fire OS, it offers to upgrade to 8349. **This cannot be undone** and is required.
-- With clock, if it is neither 8349 nor 8888, follow [the firebreak guide](https://github.com/Gamer92000/firebreak/blob/main/docs/cheesecake.md#restore-stock) first.
-
-### 4. Install TECHO5
-
-```bash
-cd ../techo5-dot
-python3 ../techo5/tools/fetch-inputs.py --device dot --dot . --out inputs
-
-# dry run: writes nothing to the Echo
-python3 tools/install-cannoli.py --serial $DOT_SERIAL --rootfs ../techo5-cannoli-rootfs-<version>.tar.gz --for-someone-else --dry-run
-```
-
-In the dry run, look for the `cannoli_hwfixup.ko:` line: it must say it matches the kernel. If all is well, run the same command without `--dry-run`:
-
-```bash
-python3 tools/install-cannoli.py --serial $DOT_SERIAL --rootfs ../techo5-cannoli-rootfs-<version>.tar.gz --for-someone-else
-```
-
-When it finishes: unplug the power, hold **volume up**, plug in and keep holding for about 10 seconds. `address none yet` is normal. Keep the `backups/` folder.
-
-### 5. Always boot TECHO5
-
-So far, booting with no button pressed starts Fire OS. Unplug and plug again **pressing nothing**.
-
-Only without clock, test first (writes nothing). Run it twice, once after booting with no button and once with volume up:
-
-```bash
-python3 tools/cannoli-boot-default.py --serial $DOT_SERIAL probe
-```
-
-It must say `would boot TECHO5` with no button and `would boot Fire OS` with volume up. Otherwise stop here. If it matches, boot Fire OS (no button) and run, on both models:
-
-```bash
-python3 tools/cannoli-boot-default.py --serial $DOT_SERIAL techo5 --reboot
-```
-
-It asks you to type `WRITE`. Do not unplug while it writes.
-
-Original guide: [install-cannoli.md](https://github.com/HuskerMinion/techo5-dot/blob/main/docs/install-cannoli.md). Skip its Home Assistant step.
-
-**Already had TECHO5 with a key?** Hold **action + volume down for 10 seconds** ("Reset for someone else"). It erases the key, Wi-Fi, name, settings and SIP account, and cannot be undone.
-
-### 6. Connect it to Wi-Fi
-
-1. Turn it on. The ring breathes orange.
-2. After 45 seconds it blinks teal: press any button.
-3. Open [improv-wifi.com](https://www.improv-wifi.com) with Chrome on a computer with Bluetooth, pick the Echo and send it your network.
-4. Find its IP on your router and reserve it.
-
-Do not add it to Home Assistant: that would give it another key. Do step 7 right away: while it has no key, the first device on your network to connect can set one. The orange ring goes out when the assistant connects.
-
-### 7. Link it to the assistant
+Then, on the web:
 
 | Where | Field | Value |
 |---|---|---|
-| Integrations → Assistant | Public URL | `http://SERVER_IP:8787` (the Echo downloads the audio from it) |
-| Voice → Echo | Address | `ECHO_IP:6053` |
-| Voice → Echo | Wake word | Okay Nabu, Hey Jarvis, Computer… |
+| Integrations → Assistant | Public URL | `http://SERVER_IP:8787` (the speaker downloads the audio from it) |
+| Voice → Speaker | Address | `SPEAKER_IP:6053` |
+| Voice → Speaker | Wake word | one the device offers |
 | Voice → Language and voice | Language and voice | the ones you want |
 
-Press **Save changes** and reopen **Voice**: it must say **Connected** and list the wake words. The server must reach port 6053 on the Echo, and the Echo port 8787 on the server.
+Press **Save changes** and reopen **Voice**: it must say **Connected** and list the wake words. The server must reach port 6053 on the speaker, and the speaker port 8787 on the server.
 
-### 8. Try it
-
-Say "Okay Nabu, what time is it?". What it heard and answered shows up under **Activity**.
-
-- To answer a question or confirmation you do not need the wake word again.
-- Do not pick the wake word "Alexa (Amazon's engine)".
-
-### If it does not connect
-
-- **Offline with a key error:** the Echo already has another key. Reset it (step 5) and repeat from step 6.
-- **You changed `master.key` or deleted `/data`:** the assistant lost the Echo's key. Do the same.
-- **It connects but does not speak:** check the Public URL and that the Echo can reach it.
-
-### Removing Fire OS (optional)
-
-Once everything works you can follow **TECHO5 only** in [cannoli-details.md](https://github.com/HuskerMinion/techo5-dot/blob/main/docs/cannoli-details.md). There is no way back.
+A speaker that already has a key, for example one added to Home Assistant, will be refused: reset it or flash it without a key.
 
 ## Phone calls (optional)
 
-The Echo places calls itself with a SIP account: a VoIP provider (usually paid) or your own PBX. See TECHO5's [phone.md](https://github.com/HuskerMinion/techo5/blob/main/docs/phone.md). **Not suitable for emergencies.**
+Calls need TECHO5 (the Echo Dot). The speaker places them itself with a SIP account: a VoIP provider (usually paid) or your own PBX. See TECHO5's [phone.md](https://github.com/HuskerMinion/techo5/blob/main/docs/phone.md). **Not suitable for emergencies.**
 
 1. Fill in **Voice → SIP calls** (transport `tls` by default, or `tcp`, `udp`) and save.
-2. Press **Send SIP account to Echo**. To sign out, clear the username, save and send again.
+2. Press **Send SIP account to speaker**. To sign out, clear the username, save and send again.
 3. "Call Mum", then "confirm". Numbers come from your Nextcloud contacts. The Spanish `+34` prefix is removed.
 
 A short press of the action button answers and hangs up.
 
 ### Through your own mobile phone (draft, untested)
 
-Instead of a provider, run Asterisk (separately) with `chan_mobile` and a Bluetooth adapter; the phones pair with it and the Echo is one of its SIP extensions (`udp` transport and "Phone without encryption" on the Echo, so calls are unencrypted). A phone connected by USB cannot pass call audio.
+Instead of a provider, run Asterisk (separately) with `chan_mobile` and a Bluetooth adapter; the phones pair with it and the speaker is one of its SIP extensions (`udp` transport and "Phone without encryption" on the speaker, so calls are unencrypted). A phone connected by USB cannot pass call audio.
 
 The assistant dials `*1number` for "with my phone", `*2number` for "with the server phone", and the bare number otherwise. In `extensions.conf` (`mine` and `server` are the names in `chan_mobile.conf`):
 
@@ -317,6 +218,8 @@ With two phones you can set **Voice → SIP calls → Which phone to call with**
 
 ## Buttons
 
+For speakers that report button holds, such as the Echo Dot with TECHO5.
+
 | Gesture (hold 1 s) | Idle | Something pending |
 |---|---|---|
 | Action | a phrase (default "daily briefing") | cancel |
@@ -333,7 +236,7 @@ Holding volume also changes the volume. If you keep holding action, TECHO5 may s
 - Settings, user, state and activity log are encrypted with AES-256-GCM. Without `master.key` nothing can be recovered; do not back it up together with the data. Anyone with both can decrypt it.
 - One user, a password of 12 characters or more, 12-hour sessions and a 15-minute lock after 5 failures.
 - **The web UI is plain HTTP.** Use it on a trusted LAN or behind HTTPS (for example `tailscale serve`). Never expose it to the internet.
-- Echo audio replies travel over your LAN at random URLs that expire after 5 minutes.
+- Spoken replies travel over your LAN at random URLs that expire after 5 minutes.
 - What leaves your network: the voice model downloads from Hugging Face, and whatever services, feeds and APIs you configure.
 
 ## Development
@@ -363,21 +266,21 @@ test/             tests (node --test)
 
 Help is welcome on any of these:
 
-- [ ] Verify the whole setup on a real Echo Dot 5 (with and without clock)
+- [ ] Verify it on real speakers: Echo Dot 5 and other ESPHome satellites
 - [ ] Test every integration against real services
 - [ ] Verify phone calls through Asterisk and `chan_mobile`
-- [ ] Music playback on the Echo
+- [ ] Music playback on the speaker
 - [ ] More languages
 - [ ] Proton Calendar and Wazuh
 - [ ] HTTPS out of the box
 
 ## Contributing
 
-You do not need an Echo to contribute: the web chat runs every command by text. Read [CONTRIBUTING.md](CONTRIBUTING.md), or just [open an issue](https://github.com/AlbertAmat/artemis-assistant/issues/new/choose) with a phrase it did not understand.
+You do not need a speaker to contribute: the web chat runs every command by text. Read [CONTRIBUTING.md](CONTRIBUTING.md), or just [open an issue](https://github.com/AlbertAmat/artemis-assistant/issues/new/choose) with a phrase it did not understand.
 
 ## Built with
 
-[TECHO5](https://github.com/HuskerMinion/techo5) and [firebreak](https://github.com/Gamer92000/firebreak), which make the Echo yours; [faster-whisper](https://github.com/SYSTRAN/faster-whisper) and [Piper](https://github.com/OHF-Voice/piper1-gpl) through [Wyoming](https://github.com/rhasspy/wyoming); [aioesphomeapi](https://github.com/esphome/aioesphomeapi); [ImapFlow and Nodemailer](https://nodemailer.com).
+[TECHO5](https://github.com/HuskerMinion/techo5) and [firebreak](https://github.com/Gamer92000/firebreak), which free the Echo Dot; [ESPHome](https://esphome.io); [faster-whisper](https://github.com/SYSTRAN/faster-whisper) and [Piper](https://github.com/OHF-Voice/piper1-gpl) through [Wyoming](https://github.com/rhasspy/wyoming); [aioesphomeapi](https://github.com/esphome/aioesphomeapi); [ImapFlow and Nodemailer](https://nodemailer.com).
 
 ## License
 

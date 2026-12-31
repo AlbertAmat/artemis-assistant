@@ -10,6 +10,6 @@ body:
   - type: input
     attributes: { label: Version, description: "Image tag or commit" }
   - type: input
-    attributes: { label: Hardware, description: "Server, and Echo model if involved" }
+    attributes: { label: Hardware, description: "Server, and speaker model if involved" }
   - type: textarea
     attributes: { label: Logs, description: "docker logs assistant. Remove tokens, addresses and personal data." }

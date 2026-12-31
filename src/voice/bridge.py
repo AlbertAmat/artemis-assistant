@@ -1,4 +1,4 @@
-"""Bridge between the Echo (ESPHome native API) and Node: JSON lines over stdin/stdout."""
+"""Bridge between the speaker (ESPHome native API) and Node: JSON lines over stdin/stdout."""
 import asyncio, base64, json, sys
 
 from aioesphomeapi import (ZERO_NOISE_PSK, APIClient, Event, EventInfo,
@@ -10,12 +10,12 @@ def emit(**message):
 
 
 async def provision(host, port, key):
-    """First pairing: stores our encryption key on the Echo."""
+    """First pairing: stores our encryption key on the speaker."""
     client = APIClient(host, port, None, noise_psk=ZERO_NOISE_PSK)
     await client.connect(login=True)
     try:
         if not await client.noise_encryption_set_key(key.encode()):
-            raise RuntimeError("the Echo rejected the key")
+            raise RuntimeError("the speaker rejected the key")
     finally:
         await client.disconnect()
 
@@ -80,11 +80,11 @@ async def session(host, port, key, commands):
             await client.set_voice_assistant_configuration([command["id"]])
         elif name == "dial":
             if dial is None:
-                raise RuntimeError("this Echo does not offer calls")
+                raise RuntimeError("this speaker does not offer calls")
             await client.execute_service(dial, {"number": command["number"]})
         elif name == "sip":
             if account is None:
-                raise RuntimeError("this Echo does not offer calls")
+                raise RuntimeError("this speaker does not offer calls")
             await client.execute_service(account, command["account"])
 
     async def safely(command):
@@ -125,7 +125,7 @@ async def main():
                 await session(setup["host"], setup["port"], setup["key"], commands)
                 emit(ev="disconnected")
             except Exception as error:
-                emit(ev="error", message=f"Echo: {error}")
+                emit(ev="error", message=f"Speaker: {error}")
             await asyncio.sleep(5)
             while not commands.empty():
                 commands.get_nowait()

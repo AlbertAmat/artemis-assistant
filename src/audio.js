@@ -6,7 +6,7 @@ export function createAudio(baseUrl, { ttlMs = 5 * 60000, now = Date.now } = {})
   const purge = () => { for (const [id, f] of files) if (now() > f.expires) files.delete(id); };
   return {
     publish(data) {
-      if (!baseUrl()) throw new Error('PUBLIC_URL is missing: the Echo cannot download the audio');
+      if (!baseUrl()) throw new Error('PUBLIC_URL is missing: the speaker cannot download the audio');
       purge();
       while (files.size >= 20) files.delete(files.keys().next().value);
       const id = randomBytes(16).toString('hex');
