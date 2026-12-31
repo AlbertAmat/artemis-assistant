@@ -39,7 +39,9 @@ Add a lexicon next to the existing ones and register it in `src/commands/index.j
 
 ## Adding an integration
 
-Create a file in `src/tools/` that returns no tools when it is not configured, add it in `src/server.js`, and add its settings in `src/config.js`, `src/settings.js` and `src/web/app.js`.
+**A self-hosted service** that is mostly read: add one `service(...)` entry in `src/services/` with its settings, phrases in Spanish, Catalan and English, one example each, and the function that reads it. Add a sample reply to `test/services.test.js`. The web card, settings and server wiring come from the entry. Anything that changes, deletes or sends something must go through `ctx.confirmations`.
+
+**Something bigger** (alerts, background checks, several actions): create a file in `src/tools/` that returns no tools when it is not configured, add it in `src/server.js`, and add its settings in `src/config.js`, `src/settings.js` and `src/web/app.js`.
 
 ## Pull requests
 

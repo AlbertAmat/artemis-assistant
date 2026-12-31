@@ -1,9 +1,11 @@
 import { speech } from './voice/voices.js';
+import { serviceConfig } from './services/index.js';
 
 export function loadConfig(env = process.env) {
   const { language, voice } = speech(env.LANGUAGE_CODE, env.PIPER_VOICE);
   return {
     speech: { language, voice },
+    services: serviceConfig(env),
     mode: env.ASSISTANT_MODE === 'commands' ? 'commands' : 'ai',
     port: Number(env.PORT || 8787),
     publicUrl: env.PUBLIC_URL,

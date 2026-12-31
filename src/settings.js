@@ -2,6 +2,7 @@ import { readSealed, writeSealed } from './files.js';
 import { loadConfig } from './config.js';
 import { LANGUAGES, VOICES } from './voice/voices.js';
 import { parseApis, parseSecrets, parseTokens, originOf } from './tools/generic.js';
+import { SERVICE_FIELDS } from './services/index.js';
 
 export const FIELDS = [
   'PUBLIC_URL', 'TZ', 'ASSISTANT_MODE', 'OLLAMA_URL', 'OLLAMA_MODEL', 'OLLAMA_THINK', 'JELLYFIN_URL', 'JELLYFIN_API_KEY',
@@ -16,6 +17,7 @@ export const FIELDS = [
   'SIP_SERVER', 'SIP_USER', 'SIP_PASSWORD', 'SIP_TRANSPORT', 'CALL_ASK_LINE',
   'BUTTON_ACTION_HOLD', 'BUTTON_VOL_UP_HOLD', 'BUTTON_VOL_DOWN_HOLD',
   'PENDING_ACTION_HOLD', 'PENDING_VOL_UP_HOLD', 'PENDING_VOL_DOWN_HOLD',
+  ...SERVICE_FIELDS,
 ];
 const isSecret = (k) => /PASSWORD|API_KEY|TOKEN|SECRET/.test(k);
 

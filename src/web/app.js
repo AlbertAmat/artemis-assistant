@@ -93,7 +93,12 @@ function field(f, label, example = '') {
   return el('label', {}, label, input);
 }
 
+let catalog = [];
+
 async function load() {
+  // Self-hosted services describe their own cards.
+  catalog = await request('/api/services');
+  for (const s of catalog) REQUIRED[s.name] = s.required;
   const fields = new Map((await request('/api/settings')).map((f) => [f.key, f]));
   const echo = await request('/api/echo');
   choices = {
@@ -115,13 +120,20 @@ async function load() {
     return details;
   };
   // A new field without a card must not disappear from the web.
-  const known = new Set(Object.values(CARDS).flat().flatMap(([, , list]) => list.map(([key]) => key)));
+  const services = catalog.map((s) => [s.name, `${s.category} · ${s.about}`, s.fields]);
+  const known = new Set([...Object.values(CARDS).flat(), ...services].flatMap(([, , list]) => list.map(([key]) => key)));
   const rest = [...fields.keys()].filter((key) => !known.has(key) && !key.startsWith('GENERIC_')).map((key) => [key, key]);
   for (const [id, cards] of Object.entries(CARDS)) {
-    const all = id === 'integrations' && rest.length ? [...cards, ['Other', 'More settings', rest]] : cards;
+    const all = id === 'integrations' ? [...cards, ...services, ...(rest.length ? [['Other', 'More settings', rest]] : [])] : cards;
     $(id).replaceChildren(...all.map(card));
   }
+  filterCards();
   await loadApis();
+}
+
+function filterCards() {
+  const wanted = $('filter').value.trim().toLowerCase();
+  for (const card of $('integrations').children) card.hidden = !card.querySelector('summary div').textContent.toLowerCase().includes(wanted);
 }
 
 // The fields have no "name", so they are not sent with the main form.
@@ -208,6 +220,10 @@ for (const tab of document.querySelectorAll('[data-tab]')) {
     } catch (err) { $('status').textContent = err.message; }
   });
 }
+
+$('filter').addEventListener('input', filterCards);
+// Enter in the search box must not save the settings.
+$('filter').addEventListener('keydown', (e) => { if (e.key === 'Enter') e.preventDefault(); });
 
 // Changing the language changes the available voices.
 $('settings').addEventListener('change', (e) => {

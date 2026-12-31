@@ -25,6 +25,7 @@ import { mailTools } from './tools/mail.js';
 import { systemTools } from './tools/system.js';
 import { reminderTools, newsTools, fileTools, briefingTool } from './tools/extras.js';
 import { createStore } from './store.js';
+import { SERVICES, serviceTools, serviceCards } from './services/index.js';
 import { createSatellite } from './voice/satellite.js';
 import { createJobs } from './jobs.js';
 import { createAudio } from './audio.js';
@@ -56,6 +57,7 @@ export function createServer(settings, { fetchFn = fetch, stateFile, logFile, va
     const tools = [jellyfinTools, nextcloudTools, contactTools, vaultisseTools, mailTools, systemTools, reminderTools, newsTools, fileTools,
       plexTools, arrTools, uptimeKumaTools, homeAssistantTools, genericTools]
       .flatMap((f) => f(config, deps)).concat(qbit);
+    tools.push(...serviceTools(config, deps));
     tools.push(...briefingTool(tools));
     confirmations.pending = null; // never run something requested under the previous settings
     confirmations.language = config.speech.language;
@@ -79,7 +81,8 @@ export function createServer(settings, { fetchFn = fetch, stateFile, logFile, va
   // Any HTTP answer counts as reachable; credentials are not checked.
   const testConnections = () => Promise.all(
     Object.entries({ Ollama: config.mode === 'ai' ? config.ollama : {}, Jellyfin: config.jellyfin, qBittorrent: config.qbit, Nextcloud: config.nextcloud, ntfy: config.ntfy, Vaultisse: config.vaultisse,
-      Plex: config.plex, Sonarr: config.sonarr, Radarr: config.radarr, 'Uptime Kuma': config.uptimeKuma, 'Home Assistant': config.homeAssistant })
+      Plex: config.plex, Sonarr: config.sonarr, Radarr: config.radarr, 'Uptime Kuma': config.uptimeKuma, 'Home Assistant': config.homeAssistant,
+      ...Object.fromEntries(SERVICES.map((s) => [s.name, { url: config.services[s.id].URL }])) })
       .filter(([, service]) => service.url)
       .map(async ([name, { url }]) => {
         try {
@@ -147,6 +150,7 @@ export function createServer(settings, { fetchFn = fetch, stateFile, logFile, va
       if (route === 'POST /api/logout') { auth.logout(session); cookie('', 0); return send(200, { ok: true }); }
       if (route === 'GET /api/settings') return send(200, settings.view());
       if (route === 'GET /api/log') return send(200, audit.list());
+      if (route === 'GET /api/services') return send(200, serviceCards());
       if (route === 'GET /api/voices') return send(200, LANGUAGES);
       if (route === 'GET /api/echo') return send(200, satellite.status);
       if (route === 'POST /api/echo/sip') {

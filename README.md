@@ -136,6 +136,41 @@ Each one is enabled by filling in its settings.
 
 Reminders, timers and a daily briefing are built in.
 
+### Self-hosted services
+
+Pick yours in **Integrations** (there is a search box). Each one only offers orders once its settings are filled in. All of them answer in the three languages; the example is the English one.
+
+| Area | Service | What it tells you | Say |
+|---|---|---|---|
+| Server | Portainer | Docker containers (read only) | "which containers are stopped" |
+| Server | Glances | CPU, memory and disks | "CPU usage" |
+| Server | Prometheus | Firing alerts | "Prometheus alerts" |
+| Server | Grafana | Firing alerts | "Grafana alerts" |
+| Server | Healthchecks | Cron job monitoring | "did any cron job fail" |
+| Server | Gitea / Forgejo | Notifications and pull requests | "Gitea notifications" |
+| Network | Pi-hole | DNS ad blocking (v6) | "how is Pi-hole" |
+| Network | AdGuard Home | DNS ad blocking | "how is AdGuard" |
+| Network | Nginx Proxy Manager | Certificates about to expire | "when do my certificates expire" |
+| Network | Tailscale | Which devices are online | "which devices are online" |
+| Network | Syncthing | File synchronisation | "is everything synced" |
+| Media | Immich | Photo library | "how many photos do I have" |
+| Media | Overseerr / Jellyseerr | Media requests | "are there any pending requests" |
+| Media | Lidarr | Music download queue | "how is Lidarr" |
+| Media | SABnzbd | Usenet downloads | "how is SABnzbd" |
+| Media | Transmission | BitTorrent client | "how is Transmission" |
+| Media | Navidrome | Who is listening to music | "who is listening to music" |
+| Home | Frigate | Camera detections | "what did the cameras see" |
+| Home | Mealie | Meal plan (v2 or later) | "what's for dinner" |
+| Home | Grocy | Food stock | "what is about to expire" |
+| Personal | Paperless-ngx | Scanned documents | "find the car insurance in Paperless" |
+| Personal | Miniflux | Unread articles | "unread articles" |
+
+Pi-hole and AdGuard Home can also pause ad blocking ("pause ad blocking for 10 minutes"), after you confirm. Everything else here only reads.
+
+**These connectors are new and have only been tested against simulated replies.** If one fails on your server, please [open an issue](https://github.com/AlbertAmat/artemis-assistant/issues/new/choose).
+
+To add another, describe it in [`src/services/`](src/services/): address, settings, phrases and what to read. The web card and the settings come from that.
+
 ### Your own APIs
 
 In **Integrations → Custom APIs → Add API**, add as many as you want:

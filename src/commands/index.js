@@ -4,6 +4,7 @@ import es from './es.js';
 import ca from './ca.js';
 import en from './en.js';
 import { messages, LOCALES } from '../i18n.js';
+import { SERVICE_TOOLS } from '../services/index.js';
 
 const LEXICONS = { es, ca, en };
 
@@ -119,6 +120,8 @@ const byName = (g) => ({ args: { name: g.name } });
 // Order matters: the first intent that matches in any language wins.
 // Each entry: [intent, tool or tools, (groups, context) => { args, reply } | { error }]
 const INTENTS = [
+  // Services name themselves, so they go first.
+  ...SERVICE_TOOLS.map((t) => [t.name, t.name, (g, ctx) => ({ args: t.args?.(g, ctx.number) ?? {} })]),
   ['briefing', 'daily_briefing', none],
   ['cancelReminders', 'cancel_reminders', none],
   ['listReminders', 'list_reminders', none],
@@ -161,12 +164,21 @@ const INTENTS = [
   ['state', 'home_status', byName],
 ];
 
+// Phrases and help examples of a service live next to its tool.
+const SERVICE_PHRASES = Object.fromEntries(SERVICE_TOOLS.map((t) => [t.name, t]));
+const patternsFor = (lexicon, code, id) => SERVICE_PHRASES[id]?.phrases[code] ?? lexicon.intents[id] ?? [];
+const exampleFor = (lexicon, code, id) => SERVICE_PHRASES[id]?.examples[code] ?? lexicon.examples[id];
+
 const compiled = new Map();
 const compile = (source) => compiled.get(source) ?? compiled.set(source, new RegExp(`^(?:${source})$`, 'd')).get(source);
 
-const help = (tools, lexicon, say) => {
+const help = (tools, code, say) => {
+  const lexicon = LEXICONS[code];
   const names = new Set(tools.map((t) => t.name));
-  const examples = INTENTS.filter(([id, tool]) => lexicon.examples[id] && names.has(tool)).map(([id]) => lexicon.examples[id]);
+  const usable = INTENTS.filter(([id, tool]) => exampleFor(lexicon, code, id) && names.has(tool));
+  // Read aloud, so only a few of the services' examples are given.
+  const examples = [...usable.filter(([id]) => !SERVICE_PHRASES[id]), ...usable.filter(([id]) => SERVICE_PHRASES[id]).slice(0, 4)]
+    .map(([id]) => exampleFor(lexicon, code, id));
   const apis = tools.filter((t) => t.name.startsWith('api_')).map((t) => [say.runWord, t.name.slice(4).replace(/_/g, ' '), ...t.parameters.required.map((p) => `<${p}>`)].join(' '));
   return say.youCanSay([...examples, ...apis, ...lexicon.extraExamples].join('; '));
 };
@@ -175,7 +187,7 @@ const help = (tools, lexicon, say) => {
 function talk(flat, lexicons, ctx, tools) {
   const { say, memory, now, timeZone, language } = ctx;
   const is = (kind) => lexicons.some((l) => l.talk[kind].test(flat));
-  if (is('help')) return help(tools, LEXICONS[language], say);
+  if (is('help')) return help(tools, language, say);
   if (is('time')) return say.timeIs(hhmm(now, ctx));
   if (is('date')) return say.todayIs(now.toLocaleDateString(LOCALES[language], { timeZone, weekday: 'long', day: 'numeric', month: 'long' }));
   if (is('repeat')) return memory.last ?? say.nothingSaid;
@@ -281,7 +293,7 @@ async function single(said, context) {
   for (const [id, tool, build] of INTENTS) {
     for (const spoken of order) {
       const lexicon = LEXICONS[spoken];
-      for (const source of lexicon?.intents[id] ?? []) {
+      for (const source of lexicon ? patternsFor(lexicon, spoken, id) : []) {
         const match = flat.match(compile(source));
         if (!match) continue;
         const found = [tool].flat().map(named).filter(Boolean);
