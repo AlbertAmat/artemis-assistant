@@ -96,6 +96,7 @@ export function createSatellite(voice, key, hooks, { log = console, start = star
     if (m.ev === 'error') { status.error = m.message; log.error(m.message); }
     if (m.ev === 'button') hooks.button(m.type);
     if (m.ev === 'media') status.playing = m.playing;
+    if (m.ev === 'volume') status.volume = m.level;
     if (m.ev === 'start') {
       generation++;
       turn = { chunks: [], vad: createVad({ threshold: voice.threshold }) };

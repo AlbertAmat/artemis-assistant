@@ -117,6 +117,18 @@ function repeating(g, ctx, label) {
 }
 
 const bare = (s) => s.replace(/^(?:(?:el|la|los|las|les|els|the) |l')/i, '');
+/** "until 8" is whichever comes first, 8 in the morning or in the evening. */
+function quietOn(g, ctx) {
+  if (g.n) return { args: { action: 'on', minutes: Math.round(minutesOf(ctx.number(g.n), g.unit)) } };
+  const said = g.h ?? g.h2;
+  if (!said) return { args: { action: 'on' } };
+  const hour = ctx.number(said), minute = g.m ? Number(g.m) : 0;
+  if (!(hour <= 23 && minute < 60)) return { error: ctx.say.badTime };
+  const at = (h) => { const t = zoned(ctx.now, 0, h, minute, ctx.timeZone); return t > ctx.now ? t : zoned(ctx.now, 1, h, minute, ctx.timeZone); };
+  const chosen = hour <= 12 && at((hour + 12) % 24) < at(hour) ? (hour + 12) % 24 : hour;
+  return { args: { action: 'on', until: `${chosen}:${String(minute).padStart(2, '0')}` } };
+}
+
 const listOf = (said) => (/tarea|tasqu|to.?do|hacer|fer\b|\bdo$/.test(said) ? 'todo' : 'shopping');
 const onList = (g, ctx) => ({ args: { list: listOf(ctx.said), ...(g.item && { item: g.item.replace(/^(?:(?:el|la|los|las|les|els|the|un|una) |l')/i, '') }) } });
 const day = (g, ctx) => daysUntil(g.day ?? g.day2, ctx) ?? 0;
@@ -144,6 +156,15 @@ const INTENTS = [
   // Services name themselves, so they go first.
   ...SERVICE_TOOLS.map((t) => [t.name, t.name, (g, ctx) => ({ args: t.args?.(g, ctx.number) ?? {} })]),
   ['briefing', 'daily_briefing', none],
+  ['songPreview', 'preview_song', none],
+  ['song', 'download_song', query],
+  ['spotifyArtist', 'spotify_play', (g) => ({ args: { query: g.query, kind: 'artist' } })],
+  ['spotifyList', 'spotify_play', (g) => ({ args: { query: g.query ?? g.query2, kind: 'playlist' } })],
+  ['spotifyPlay', 'spotify_play', query],
+  ...['Resume', 'Pause', 'Next', 'Previous'].map((a) => [`spotify${a}`, 'spotify_control', () => ({ args: { action: a.toLowerCase() } })]),
+  ['quietOff', 'do_not_disturb', () => ({ args: { action: 'off' } })],
+  ['quietStatus', 'do_not_disturb', () => ({ args: { action: 'status' } })],
+  ['quietOn', 'do_not_disturb', (g, ctx) => quietOn(g, ctx)],
   ['snooze', 'snooze', (g, ctx) => ({ args: g.n ? { minutes: Math.round(minutesOf(ctx.number(g.n), g.unit)) } : {} })],
   ['stopMusic', 'stop_music', none],
   ['cancelReminders', 'cancel_reminders', none],

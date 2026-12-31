@@ -28,9 +28,15 @@ import { newsTools, fileTools, briefingTool } from './tools/extras.js';
 import { reminderTools } from './tools/reminders.js';
 import { weatherTools } from './tools/weather.js';
 import { listTools } from './tools/lists.js';
+import { createLists } from './lists.js';
 import { calculatorTools } from './tools/calculator.js';
 import { musicTools } from './tools/music.js';
+import { createSpotify } from './spotify.js';
+import { spotifyTools } from './tools/spotify.js';
+import { songTools } from './tools/songs.js';
 import { createAlarms } from './alarms.js';
+import { createQuiet } from './quiet.js';
+import { quietTools } from './tools/quiet.js';
 import { createDashboard } from './dashboard.js';
 import { dueRoutines, orders } from './routines.js';
 import { notify } from './notify.js';
@@ -47,6 +53,7 @@ const STATIC = {
   '/': asset('index.html', 'text/html; charset=utf-8'),
   '/app.js': asset('app.js', 'text/javascript; charset=utf-8'),
   '/dashboard.js': asset('dashboard.js', 'text/javascript; charset=utf-8'),
+  '/tour.js': asset('tour.js', 'text/javascript; charset=utf-8'),
 };
 
 const STOP = /^(?:para|parar|para ya|stop|calla|callate|silencio|basta|vale ya|apagala|atura|atura-ho|prou|silenci|shut up|be quiet|quiet)$/;
@@ -56,7 +63,9 @@ export function createServer(settings, { fetchFn = fetch, stateFile, logFile, va
   const store = createStore(stateFile, vault);
   const audit = createAudit(logFile, vault);
   const auth = createAuth(store, { setupCode });
-  let handle, config, satellite, tick, alarms, dashboard;
+  let handle, config, satellite, tick, alarms, dashboard, quiet, spotify;
+  const spotifyLogin = {}; // survives saving the settings
+  const preview = {}; // until when a song preview is sounding
   const audio = createAudio(() => config.publicUrl);
   const echoKey = () => {
     if (!store.get('echoKey')) store.set('echoKey', randomBytes(32).toString('base64'));
@@ -67,23 +76,25 @@ export function createServer(settings, { fetchFn = fetch, stateFile, logFile, va
     config = settings.config();
     engines?.update(config.speech);
     const language = config.speech.language;
-    alarms = createAlarms({
-      store, timeZone: config.timezone, language,
-      ring: (text) => satellite.say(text, { alarm: true }),
-      tell: async (text, { speak = true } = {}) => {
-        audit.add({ source: 'alert', text });
-        await Promise.allSettled([speak && satellite.say(text), notify(config, messages(language).title, text, fetchFn)]);
-      },
-    });
+    quiet = createQuiet(config, { store });
+    // Unprompted notices wait while "do not disturb" is on; the phone still gets them.
+    const announce = async (text) => (quiet.active() ? quiet.hold(text) : satellite.say(text));
+    const tell = async (text, { speak = true } = {}) => {
+      audit.add({ source: 'alert', text });
+      await Promise.allSettled([speak && announce(text), notify(config, messages(language).title, text, fetchFn)]);
+    };
+    alarms = createAlarms({ store, timeZone: config.timezone, language, ring: (text) => satellite.say(text, { alarm: true }), tell });
+    spotify = createSpotify(config, { store, fetchFn, pending: spotifyLogin });
     const player = {
       play: (urls, title) => satellite.player.play(urls, title),
       stop: () => satellite.player.stop(),
       volume: (change) => satellite.player.volume(change),
     };
-    const deps = { fetchFn, confirmations, store, alarms, player, dial: (number, line) => satellite.dial(number, line) };
+    const lists = createLists(config, { store, fetchFn });
+    const deps = { fetchFn, confirmations, store, alarms, player, lists, quiet, spotify, tell, preview, publish: audio.publish, speakerOnline: () => satellite.status.connected, dial: (number, line) => satellite.dial(number, line) };
     const qbit = qbittorrentTools(config, deps);
     const tools = [jellyfinTools, nextcloudTools, contactTools, vaultisseTools, mailTools, systemTools, reminderTools, newsTools, fileTools,
-      plexTools, arrTools, uptimeKumaTools, homeAssistantTools, genericTools, weatherTools, listTools, calculatorTools, musicTools]
+      plexTools, arrTools, uptimeKumaTools, homeAssistantTools, genericTools, weatherTools, listTools, calculatorTools, musicTools, spotifyTools, songTools, quietTools]
       .flatMap((f) => f(config, deps)).concat(qbit);
     tools.push(...serviceTools(config, deps));
     tools.push(...briefingTool(tools));
@@ -106,13 +117,14 @@ export function createServer(settings, { fetchFn = fetch, stateFile, logFile, va
       publish: audio.publish,
       button: (type) => press(type),
       // Keeps listening without the wake word after a question or with something to confirm.
-      followUp: (answer) => answer.trim().endsWith('?') || Boolean(confirmations.current() && !confirmations.current().phoneOnly),
+      followUp: (answer) => !(preview.until > Date.now())
+        && (answer.trim().endsWith('?') || Boolean(confirmations.current() && !confirmations.current().phoneOnly)),
       error: (err) => audit.add({ source: 'voice', text: '(audio)', error: err.message }),
     }, bridge && { start: bridge });
     satellite.wanted = config.voice.wakeWord;
     press = createButtons({ buttons: config.buttons, confirmations, handle, say: satellite.say, audit, silence });
-    tick = createJobs({ config, store, qbit: qbit.completed, say: satellite.say, audit, fetchFn, alarms });
-    dashboard = createDashboard({ config, tools, store, confirmations, alarms, satellite, audit, connections: () => testConnections() });
+    tick = createJobs({ config, store, qbit: qbit.completed, say: announce, audit, fetchFn, alarms });
+    dashboard = createDashboard({ config, tools, store, confirmations, alarms, satellite, audit, lists, quiet, connections: () => testConnections() });
   }
   apply();
 
@@ -187,10 +199,22 @@ export function createServer(settings, { fetchFn = fetch, stateFile, logFile, va
       if (!auth.valid(session)) return send(401, { error: 'please sign in' });
       if (route === 'POST /api/logout') { auth.logout(session); cookie('', 0); return send(200, { ok: true }); }
       if (route === 'GET /api/settings') return send(200, settings.view());
+      if (route === 'GET /api/tour') return send(200, { done: Boolean(store.get('toured')) });
+      if (route === 'POST /api/tour') { store.set('toured', true); return send(200, { ok: true }); }
       if (route === 'GET /api/log') return send(200, audit.list());
       if (route === 'GET /api/services') return send(200, serviceCards());
       if (route === 'GET /api/voices') return send(200, LANGUAGES);
       if (route === 'GET /api/echo') return send(200, satellite.status);
+      if (route === 'GET /api/spotify') return send(200, { configured: spotify.configured, connected: spotify.connected() });
+      if (route === 'POST /api/spotify/start') {
+        return spotify.configured ? send(200, { url: spotify.authorizeUrl() }) : send(400, { error: 'Save the Client ID first' });
+      }
+      if (route === 'POST /api/spotify/finish') {
+        try { await spotify.finish(JSON.parse(raw).address); }
+        catch (err) { return send(400, { error: err.message }); }
+        audit.add({ source: 'web', text: 'Spotify account connected' });
+        return send(200, { ok: true });
+      }
       if (route === 'GET /api/dashboard') return send(200, dashboard.state());
       if (route === 'POST /api/dashboard/action') {
         let input;
@@ -243,6 +267,7 @@ export function createServer(settings, { fetchFn = fetch, stateFile, logFile, va
   const second = setInterval(async () => {
     try {
       await alarms.tick();
+      await quiet.tick({ ringing: alarms.ringing(), speaker: satellite, intro: messages(config.speech.language).whileQuiet });
       const minute = new Date().toISOString().slice(0, 16);
       for (const routine of dueRoutines(config.routines, new Date(), config.timezone)) {
         const id = `${minute} ${routine.phrase} ${routine.orders}`;

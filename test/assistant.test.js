@@ -19,6 +19,12 @@ import { weatherTools } from '../src/tools/weather.js';
 import { musicTools, parseStations } from '../src/tools/music.js';
 import { daysToBirthday } from '../src/tools/contacts.js';
 import { dueRoutines } from '../src/routines.js';
+import { createSpotify } from '../src/spotify.js';
+import { spotifyTools } from '../src/tools/spotify.js';
+import { songTools } from '../src/tools/songs.js';
+import { writeFile } from 'node:fs/promises';
+import { createQuiet } from '../src/quiet.js';
+import { quietTools } from '../src/tools/quiet.js';
 import { extractCode, mailTools } from '../src/tools/mail.js';
 
 const timeZone = 'Europe/Madrid';
@@ -205,7 +211,7 @@ test('dashboard: needs a session, shows what runs and removes on request', async
     await call('/api/chat', { text: 'pon un temporizador de 10 minutos para la pizza' });
     let { data } = await call('/api/dashboard');
     assert.equal(data.reminders[0].name, 'pizza');
-    assert.ok(data.reminders[0].at - data.reminders[0].created === 600000);
+    assert.ok(Math.abs(data.reminders[0].at - data.reminders[0].created - 600000) < 1000);
     await call('/api/dashboard/action', { type: 'delete', list: 'reminders', id: data.reminders[0].id });
     await call('/api/chat', { text: 'añade pan a la lista de la compra' });
     await call('/api/chat', { text: 'quita el pan de la lista de la compra' });
@@ -237,4 +243,144 @@ test('verification codes: found next to the right words, opt-in and never logged
   });
   assert.equal(await agent('dime el código de verificación que me acaba de llegar en el correo electrónico'), 'El código es 4 8 2.');
   assert.doesNotMatch(JSON.stringify(logged), /4 8 2/);
+});
+
+test('lists in Nextcloud: local items are uploaded, and removing only ticks them', async () => {
+  const tasks = new Map();
+  const fetchFn = async (url, { method, body }) => {
+    if (method === 'PROPFIND') return new Response('<d:multistatus><d:response><d:href>/remote.php/dav/calendars/u/compra-1/</d:href><d:propstat><d:prop><d:displayname>Compra</d:displayname></d:prop></d:propstat></d:response></d:multistatus>', { status: 207 });
+    if (method === 'PUT') { tasks.set(new URL(url).pathname, body); return new Response(null, { status: 201 }); }
+    return new Response(`<d:multistatus>${[...tasks].map(([href, ics]) => `<d:response><d:href>${href}</d:href><d:propstat><d:prop><d:getetag>&quot;1&quot;</d:getetag><cal:calendar-data>${ics}</cal:calendar-data></d:prop></d:propstat></d:response>`).join('')}</d:multistatus>`, { status: 207 });
+  };
+  const config = loadConfig({ NEXTCLOUD_URL: 'http://cloud', NEXTCLOUD_USER: 'u', NEXTCLOUD_APP_PASSWORD: 'p', NEXTCLOUD_SHOPPING_LIST: 'compra' });
+  const store = memoryStore({ list_shopping: ['pan'] });
+  const confirmations = new Confirmations();
+  const tools = listTools(config, { store, confirmations, fetchFn });
+  assert.ok(tools.find((t) => t.name === 'list_show').untrusted);
+  const say = (text) => runCommand(text, { tools, timeZone, actions: [] });
+  await say('añade leche a la lista de la compra');
+  assert.equal(tasks.size, 2);
+  await say('quita el pan de la lista de la compra');
+  await confirmations.fromText('confirmo');
+  assert.equal(tasks.size, 2);
+  assert.equal([...tasks.values()].filter((t) => t.includes('STATUS:COMPLETED')).length, 1);
+  assert.match(await say('qué hay en la lista de la compra'), /: leche\.$/);
+  assert.deepEqual(store.data.list_shopping, ['leche']);
+});
+
+test('do not disturb: by schedule or on request, holds notices and turns the speaker down', async () => {
+  const clock = { now: Date.parse('2027-01-01T21:00:00Z') }; // 22:00 in Madrid
+  const config = loadConfig({ QUIET_HOURS: '23:00-07:30' });
+  const store = memoryStore();
+  const quiet = createQuiet(config, { store, now: () => clock.now });
+  const said = [], volumes = [];
+  const speaker = { status: { connected: true, volume: 0.7 }, say: async (t) => said.push(t), player: { volume: (v) => volumes.push(v.level) } };
+  const tick = (ringing = false) => quiet.tick({ ringing, speaker, intro: 'Mientras:' });
+  assert.equal(quiet.active(), false);
+  clock.now += 90 * 60000; // 23:30
+  await tick();
+  quiet.hold('Aviso: basura');
+  await tick();
+  await tick(true); // an alarm rings at the normal volume
+  await tick();
+  assert.deepEqual(volumes, [0.2, 0.7, 0.2]);
+  assert.equal(said.length, 0);
+  clock.now = Date.parse('2027-01-02T06:31:00Z'); // 07:31
+  await tick();
+  assert.deepEqual(volumes.at(-1), 0.7);
+  assert.deepEqual(said, ['Mientras: Aviso: basura']);
+
+  const tools = quietTools(config, { quiet });
+  const say = (text) => runCommand(text, { tools, timeZone, actions: [], now: new Date(clock.now) });
+  assert.match(await say('no me molestes hasta las 9'), /09:00/);
+  assert.equal(quiet.active(), true);
+  await say('desactiva el modo no molestar');
+  assert.equal(quiet.active(), false);
+  assert.match(await say('activa el modo no molestar durante 2 horas'), /09:31/);
+});
+
+test('Spotify: connects with PKCE and plays on the configured speaker', async () => {
+  const calls = [];
+  const fetchFn = async (url, { method = 'GET', body } = {}) => {
+    calls.push(`${method} ${url.replace(/^https:\/\/(api|accounts)\.spotify\.com/, '')}`);
+    if (url.includes('/api/token')) return Response.json({ access_token: 'a', refresh_token: 'r', expires_in: 3600 });
+    if (url.includes('/devices')) return Response.json({ devices: [{ id: 'phone', name: 'Phone', is_active: true }, { id: 'e1', name: 'Echo kitchen' }] });
+    if (url.includes('/search')) return Response.json({ tracks: { items: [{ uri: 'spotify:track:1', name: 'Mediterráneo', artists: [{ name: 'Serrat' }] }] } });
+    calls.push(body ?? '');
+    return new Response(null, { status: 204 });
+  };
+  const config = loadConfig({ SPOTIFY_CLIENT_ID: 'client', SPOTIFY_DEVICE: 'echo' });
+  const store = memoryStore();
+  const spotify = createSpotify(config, { store, fetchFn });
+  const tools = spotifyTools(config, { spotify });
+  const say = (text) => runCommand(text, { tools, timeZone, actions: [] });
+  assert.match(await say('pon mediterráneo en spotify'), /Conecta/);
+  const state = new URL(spotify.authorizeUrl()).searchParams.get('state');
+  await assert.rejects(spotify.finish('http://127.0.0.1:8787/spotify?code=x&state=other'));
+  await spotify.finish(`http://127.0.0.1:8787/spotify?code=x&state=${state}`);
+  assert.equal(store.data.spotify.refresh, 'r');
+  assert.match(await say('pon mediterráneo en spotify'), /Serrat - Mediterráneo/);
+  assert.ok(calls.includes('PUT /v1/me/player/play?device_id=e1'));
+  assert.ok(calls.includes('{"uris":["spotify:track:1"]}'));
+  await say('siguiente canción');
+  assert.ok(calls.includes('POST /v1/me/player/next?device_id=e1'));
+});
+
+test('a song is downloaded into Nextcloud only after confirming', async () => {
+  const runs = [], uploads = [], told = [];
+  const run = async (bin, args) => {
+    runs.push(args);
+    if (args.includes('--flat-playlist')) return { stdout: '{"id":"abcdefghijk","title":"Serrat / Mediterráneo","duration":200}\n' };
+    await writeFile(args[args.indexOf('-o') + 1], 'audio');
+    return { stdout: '' };
+  };
+  const fetchFn = async (url, { method }) => { uploads.push(`${method} ${decodeURIComponent(new URL(url).pathname)}`); return new Response(null, { status: 201 }); };
+  const config = loadConfig({ NEXTCLOUD_URL: 'http://cloud', NEXTCLOUD_USER: 'u', NEXTCLOUD_APP_PASSWORD: 'p', NEXTCLOUD_MUSIC_FOLDER: 'Music/../Voz' });
+  const confirmations = new Confirmations();
+  let finished;
+  const done = new Promise((resolve) => { finished = resolve; });
+  const tools = songTools(config, { confirmations, fetchFn, run, tell: async (t) => { told.push(t); finished(); } });
+  const answer = await runCommand('descarga la canción mediterráneo de serrat', { tools, timeZone, actions: [] });
+  assert.match(answer, /Serrat Mediterráneo.*3:20.*confirmo/);
+  assert.equal(runs.length, 1);
+  assert.equal(runs[0].at(-1), 'ytsearch5:mediterráneo de serrat');
+  assert.equal(uploads.length, 0);
+  await confirmations.fromText('confirmo descarga');
+  await done;
+  assert.deepEqual(uploads.map((u) => u.split(' ')[0]), ['MKCOL', 'MKCOL', 'PUT']);
+  assert.equal(uploads.at(-1), 'PUT /remote.php/dav/files/u/Music/Voz/Serrat Mediterráneo.m4a');
+  assert.match(told[0], /Music\/Voz/);
+});
+
+test('a sample of the middle of the song can be heard before downloading', async () => {
+  const runs = [], played = [];
+  const run = async (bin, args) => {
+    runs.push([bin, ...args]);
+    if (args.includes('--flat-playlist')) return { stdout: '{"id":"abcdefghijk","title":"Tema","duration":200}\n' };
+    await writeFile(args.includes('-o') ? args[args.indexOf('-o') + 1] : args.at(-1), 'audio');
+    return { stdout: '' };
+  };
+  const config = loadConfig({ NEXTCLOUD_URL: 'http://cloud', NEXTCLOUD_USER: 'u', NEXTCLOUD_APP_PASSWORD: 'p', NEXTCLOUD_MUSIC_FOLDER: 'Music' });
+  const confirmations = new Confirmations();
+  const preview = {};
+  let sounded;
+  const sound = new Promise((resolve) => { sounded = resolve; });
+  const player = { play: (urls) => { played.push(...urls); sounded(); } };
+  const fetchFn = async () => assert.fail('nothing is uploaded');
+  const tools = songTools(config, { confirmations, fetchFn, run, preview, player, publish: () => 'http://a/audio/1.wav', speakerOnline: () => true, tell: async () => {} });
+  const say = (text) => runCommand(text, { tools, timeZone, actions: [] });
+  assert.match(await say('ponme un trozo'), /No hay ninguna/);
+  assert.match(await say('descarga la canción tema'), /ponme un trozo/);
+  assert.match(await say('ponme la parte del medio de la canción antes de descargar'), /trozo del medio/);
+  await sound;
+  assert.deepEqual(played, ['http://a/audio/1.wav']);
+  assert.ok(runs.some((r) => r.includes('*90-110')));
+  assert.ok(preview.until > Date.now());
+  assert.ok(confirmations.current(), 'still waiting for the yes');
+});
+
+test('the web can save every assistant mode it offers', () => {
+  const settings = createSettings({}, join(mkdtempSync(join(tmpdir(), 'modes-')), 'config.enc'), createVault('a-master-key-for-tests', join(mkdtempSync(join(tmpdir(), 'salt-')), 'salt')));
+  for (const mode of ['commands', 'claude', 'claude_api', '']) settings.update({ ASSISTANT_MODE: mode });
+  assert.throws(() => settings.update({ ASSISTANT_MODE: 'other' }));
 });

@@ -13,7 +13,7 @@ import { reminderTools } from '../src/tools/reminders.js';
 const calls = [];
 const tool = (name, result = 'ok', required = []) => ({ name, parameters: { required }, run: async (args) => { const { kind, ...rest } = args; calls.push([name, rest]); return result; } });
 const tools = ['home_control', 'home_status', 'remind', 'create_event', 'plex_refresh', 'jellyfin_refresh', 'plex_search', 'plex_playing', 'media_queue', 'request_download', 'search_files', 'find_contact', 'call_contact',
-  'daily_briefing', 'mail_code', 'unread_mail', 'news', 'list_reminders', 'cancel_reminders', 'uptime_status', 'server_status', 'ups_status', 'backup_status', 'vaultisse_status', 'vaultisse_stats', 'media_upcoming',
+  'daily_briefing', 'do_not_disturb', 'download_song', 'preview_song', 'spotify_play', 'spotify_control', 'mail_code', 'unread_mail', 'news', 'list_reminders', 'cancel_reminders', 'uptime_status', 'server_status', 'ups_status', 'backup_status', 'vaultisse_status', 'vaultisse_stats', 'media_upcoming',
   'snooze', 'list_add', 'list_show', 'list_remove', 'note_add', 'note_search', 'note_delete', 'weather', 'calculate', 'convert_units', 'play_radio', 'play_music', 'stop_music', 'volume', 'birthdays']
   .map((n) => tool(n)).concat(
     tool('list_events', '20270102T090000Z Dentist'),

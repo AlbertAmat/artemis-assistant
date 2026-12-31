@@ -6,6 +6,7 @@ export function loadConfig(env = process.env) {
   return {
     speech: { language, voice },
     services: serviceConfig(env),
+    quiet: { hours: env.QUIET_HOURS, volume: env.QUIET_VOLUME ? Number(env.QUIET_VOLUME) || 0 : 20 },
     weather: { location: env.WEATHER_LOCATION },
     radio: { stations: env.RADIO_STATIONS },
     routines: [1, 2, 3].map((n) => ({ phrase: env[`ROUTINE_${n}_PHRASE`], orders: env[`ROUTINE_${n}_ORDERS`], at: env[`ROUTINE_${n}_AT`] })),
@@ -26,7 +27,10 @@ export function loadConfig(env = process.env) {
     nextcloud: {
       url: env.NEXTCLOUD_URL, user: env.NEXTCLOUD_USER,
       password: env.NEXTCLOUD_APP_PASSWORD, calendar: env.NEXTCLOUD_CALENDAR || 'personal',
+      shoppingList: env.NEXTCLOUD_SHOPPING_LIST, todoList: env.NEXTCLOUD_TODO_LIST,
+      musicFolder: env.NEXTCLOUD_MUSIC_FOLDER,
     },
+    spotify: { clientId: env.SPOTIFY_CLIENT_ID?.trim(), device: env.SPOTIFY_DEVICE },
     ntfy: { url: env.NTFY_URL, topic: env.NTFY_TOPIC, token: env.NTFY_TOKEN },
     vaultisse: { url: env.VAULTISSE_URL, statsUrl: env.VAULTISSE_STATS_URL, token: env.VAULTISSE_STATS_TOKEN },
     callAskLine: env.CALL_ASK_LINE === 'on',

@@ -19,7 +19,7 @@ function cached(load, ttlMs, now) {
   };
 }
 
-export function createDashboard({ config, tools, store, confirmations, alarms, satellite, connections, audit, now = Date.now }) {
+export function createDashboard({ config, tools, store, confirmations, alarms, satellite, connections, audit, lists, quiet, now = Date.now }) {
   const run = async (tool, args = {}) => {
     const result = await tool.run(args);
     return result.final ?? result;
@@ -28,15 +28,18 @@ export function createDashboard({ config, tools, store, confirmations, alarms, s
   const weatherTool = tools.find((t) => t.name === 'weather');
   const weather = weatherTool ? cached(() => run(weatherTool), 15 * 60000, now) : () => undefined;
   const reach = cached(connections, 60000, now);
+  const sync = cached(() => lists.refresh(), 30000, now);
   const text = (value) => (value?.error ? `Error: ${value.error}` : value);
 
   return {
     state() {
       const pending = confirmations.current();
+      const synced = sync();
       const { connected, playing, title, error } = satellite.status;
       return {
         now: now(),
         mode: config.mode,
+        quiet: { active: quiet.active(), until: quiet.until() },
         speaker: { configured: Boolean(config.voice.echo), connected, playing: Boolean(playing), title: playing ? title : '', error },
         ringing: alarms.ringingText(),
         pending: pending && { id: pending.id, summary: pending.summary, phoneOnly: pending.phoneOnly, expires: pending.expires },
@@ -44,6 +47,7 @@ export function createDashboard({ config, tools, store, confirmations, alarms, s
         lists: { list_shopping: store.get('list_shopping', []), list_todo: store.get('list_todo', []), notes: store.get('notes', []) },
         routines: config.routines.filter((r) => r.orders),
         weather: text(weather()),
+        listsError: synced?.error ?? '',
         live: watched.map(({ title: name, read }) => ({ title: name, text: text(read()) })).filter((c) => c.text !== undefined),
         connections: Array.isArray(reach()) ? reach() : [],
         activity: audit.list(6),
@@ -52,7 +56,9 @@ export function createDashboard({ config, tools, store, confirmations, alarms, s
 
     /** A click by the signed-in owner. Email and deletions on services stay phone only. */
     async act({ type, id, list }) {
-      if (type === 'stop') {
+      if (type === 'quiet_on') quiet.enable();
+      else if (type === 'quiet_off') quiet.disable();
+      else if (type === 'stop') {
         if (!alarms.stop()) satellite.player.stop();
       } else if (type === 'confirm' || type === 'reject') {
         const pending = confirmations.current();
@@ -61,7 +67,9 @@ export function createDashboard({ config, tools, store, confirmations, alarms, s
         await confirmations.resolve(type === 'confirm');
       } else if (type === 'delete' && list === 'reminders') {
         store.set('reminders', store.get('reminders', []).filter((r) => r.id !== id));
-      } else if (type === 'delete' && ['list_shopping', 'list_todo', 'notes'].includes(list)) {
+      } else if (type === 'delete' && ['list_shopping', 'list_todo'].includes(list)) {
+        await lists.remove(list, [id]);
+      } else if (type === 'delete' && list === 'notes') {
         store.set(list, store.get(list, []).filter((item) => item !== id));
       } else throw new Error('Unknown action');
     },

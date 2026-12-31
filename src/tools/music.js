@@ -12,7 +12,7 @@ export const parseStations = (text) => String(text ?? '').split(';').map((entry)
   return { name: entry.slice(0, at).trim(), url: entry.slice(at + 1).trim() };
 }).filter((s) => s.name && isStream(s.url));
 
-export function musicTools({ radio, services, speech, voice }, { fetchFn, player }) {
+export function musicTools({ radio, services, speech, voice }, { fetchFn, player, spotify }) {
   if (!voice?.echo || !player) return [];
   const say = messages(speech?.language);
   const stations = parseStations(radio?.stations);
@@ -39,7 +39,11 @@ export function musicTools({ radio, services, speech, voice }, { fetchFn, player
     name: 'stop_music',
     description: 'Stops the radio or music on the speaker',
     parameters: { type: 'object', properties: {} },
-    async run() { player.stop(); return say.ok; },
+    async run() {
+      player.stop();
+      if (spotify?.connected()) await spotify.control('pause').catch(() => {}); // it may not be playing
+      return say.ok;
+    },
   }, {
     name: 'volume',
     description: 'Speaker volume: level 0 to 100, or direction up/down',

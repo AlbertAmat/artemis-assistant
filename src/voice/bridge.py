@@ -60,6 +60,7 @@ async def session(host, port, key, commands):
     def on_state(state):
         if isinstance(state, MediaPlayerEntityState) and state.key == player:
             media["volume"] = state.volume
+            emit(ev="volume", level=round(state.volume, 2))
             if state.state == MediaPlayerState.PLAYING:
                 media["started"] = True
             elif state.state == MediaPlayerState.IDLE and media["started"]:

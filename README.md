@@ -151,6 +151,7 @@ The first page of the web shows what the assistant is doing, live: running timer
 
 - **Location:** set it in **Integrations → Weather**, as a town or `latitude,longitude`.
 - **Routines:** in **Integrations → Routines**, give a phrase ("good night") and the orders it runs, separated by `;`. Add a time such as `07:00 weekdays` to have it run by itself.
+- **Do not disturb:** set quiet hours in **Integrations → Do not disturb**, or say "do not disturb until 8". Notices are not spoken (your phone still gets them) and are told when it ends; the speaker is turned down. Alarms and timers ring at normal volume. The volume change has not been tried on a real speaker.
 - **Alarms** ring every 10 seconds for about 2 minutes. Say "stop" or hold any button. Hearing you over the alarm has not been tried on real hardware.
 - **Radio and music** need a speaker with a media player, and have not been tried on one.
 
@@ -226,6 +227,9 @@ Tokens are stored encrypted, are never sent back to the browser and only travel 
 
 ### Notes on some services
 
+- **Spotify:** needs Premium. Create an app at [developer.spotify.com](https://developer.spotify.com/dashboard) with the redirect URI `http://127.0.0.1:8787/spotify`, put its Client ID in the Spotify card, save and press **Connect account**. Turn Spotify Connect on in your speaker, then say "play Yesterday on Spotify", "next" or "pause". Spotify asks to connect again every 180 days. Not tried with a real account yet.
+- **Songs into Nextcloud:** set a folder in the Nextcloud card and say "download the song …". It finds it on YouTube with [yt-dlp](https://github.com/yt-dlp/yt-dlp), tells you what it found and saves the audio only after you confirm. Say "play me a sample" to hear 20 seconds from the middle on the speaker first (nothing is saved). Downloading may be against YouTube's terms and the song may be copyrighted: use it for what you are allowed to copy. YouTube changes often; pulling a newer image updates yt-dlp.
+- **Lists on your phone:** create two lists in the Nextcloud Tasks app and write their names in the Nextcloud card (`Task list for shopping` and `for to-dos`). The assistant then adds to them, and what you remove is ticked, not erased. What was already on its own lists is uploaded the first time.
 - **Verification codes:** set `MAIL_CODES` to `true` in the Mail card to ask "tell me the verification code". It reads mail of the last 15 minutes, picks the code without any AI and does not write it to the activity log. **Anyone who can talk to the speaker can hear your codes**, so it is off by default.
 - **Mail:** Proton Mail works through Proton Mail Bridge (paid plan). `MAIL_SELF_SIGNED=true` skips certificate verification.
 - **Unraid:** use a read-only API key.
@@ -234,6 +238,8 @@ Tokens are stored encrypted, are never sent back to the browser and only travel 
 - **Vaultisse:** the stats URL must return JSON, for example `{"users": 12}`.
 
 ## Connect a speaker
+
+The first time you sign in, a setup guide asks which speaker you have (ESPHome, an Amazon Echo to move to TECHO5, or none yet) and walks you through preparing it, linking it and the basic settings. Open it again with **Integrations → Setup guide**.
 
 The assistant talks the [ESPHome voice assistant](https://esphome.io/components/voice_assistant.html) protocol, so it is not tied to one device. A speaker needs:
 

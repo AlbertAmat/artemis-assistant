@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { request } from '../http.js';
 import { messages } from '../i18n.js';
 
-const stamp = (d) => d.toISOString().replace(/[-:]|\.\d{3}/g, '');
-const escape = (s) => String(s).replace(/\\/g, '\\\\').replace(/\r?\n|\r/g, '\\n').replace(/[,;]/g, '\\$&');
+export const stamp = (d) => d.toISOString().replace(/[-:]|\.\d{3}/g, '');
+export const escape = (s) => String(s).replace(/\\/g, '\\\\').replace(/\r?\n|\r/g, '\\n').replace(/[,;]/g, '\\$&');
 
 export function nextcloudTools({ nextcloud: nc, speech }, { fetchFn }) {
   if (!nc.url || !nc.user || !nc.password) return [];

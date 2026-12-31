@@ -22,7 +22,7 @@ async function act(body) {
 function removeButton(list, id) {
   const key = `${list}:${id}`;
   return el('button', {
-    type: 'button', className: 'ghost small', textContent: armed === key ? 'Sure?' : '✕', ariaLabel: 'Remove',
+    type: 'button', className: `remove${armed === key ? ' armed' : ''}`, textContent: armed === key ? 'Sure?' : '✕', ariaLabel: 'Remove',
     onclick: () => {
       if (armed !== key) { armed = key; draw(); return; }
       armed = null;
@@ -31,62 +31,96 @@ function removeButton(list, id) {
   });
 }
 
-const tile = (title, ...content) => el('div', { className: 'card' }, el('h3', { textContent: title }), ...content);
+const div = (className, ...children) => el('div', { className }, ...children);
+const span = (className, textContent) => el('span', { className, textContent });
 const muted = (textContent) => el('p', { className: 'muted', textContent });
-const line = (textContent, button) => el('div', { className: 'row' }, el('span', { textContent }), ...(button ? [button] : []));
+const button = (textContent, onclick, className = 'ghost small') => el('button', { type: 'button', className, textContent, onclick });
 
-function reminderRow(r) {
+/** A card with an icon, a title and an optional counter. */
+const tile = (icon, title, count, ...content) => div('card',
+  el('header', {}, span('icon', icon), el('h3', { textContent: title }), ...(count ? [span('count', String(count))] : [])), ...content);
+
+function timerTile(r) {
   const left = r.at - (Date.now() + offset);
   const total = r.at - (r.created ?? r.at);
-  return el('div', { className: 'timer' },
-    el('div', { className: 'row' },
-      el('span', { textContent: `${r.name ? `${r.text} · ${r.name}` : r.text}${r.repeat ? ' ↻' : ''}` }),
-      el('strong', { textContent: clock(left) }),
-      removeButton('reminders', r.id)),
-    ...(total > 0 ? [el('progress', { max: total, value: Math.min(total, total - left) })] : []),
-    muted(`${r.kind ?? 'reminder'} · ${when(r.at)}`));
+  const done = total > 0 ? Math.min(1, Math.max(0, 1 - left / total)) : 0;
+  const ring = div(`ring ${r.kind ?? 'reminder'}`, el('strong', { textContent: clock(left) }));
+  ring.style.setProperty('--done', `${done * 360}deg`);
+  return div('timer', ring,
+    el('p', { className: 'name', textContent: `${r.name ?? r.text}${r.repeat ? ' ↻' : ''}` }),
+    muted(`${r.kind ?? 'reminder'} · ${when(r.at)}`), removeButton('reminders', r.id));
 }
+
+/** The big card on top: time, weather and how the assistant is. */
+function hero() {
+  const { speaker, quiet } = state;
+  const now = new Date(Date.now() + offset);
+  const pill = (textContent, kind = '') => span(`pill ${kind}`, textContent);
+  const speakerText = !speaker.configured ? 'No speaker set up' : speaker.connected ? 'Speaker connected' : `Speaker offline${speaker.error ? `: ${speaker.error}` : ''}`;
+  return div('card hero',
+    div('time',
+      el('strong', { textContent: now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) }),
+      muted(now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }))),
+    div('outside', el('p', { textContent: state.weather ?? 'Set your location in Integrations → Weather.' })),
+    div('state',
+      div('pills', pill(MODES[state.mode] ?? state.mode, 'ok'), pill(speakerText, speaker.connected ? 'ok' : speaker.configured ? 'bad' : '')),
+      div('row', span('', quiet.active ? `🌙 Do not disturb until ${when(quiet.until)}` : 'Do not disturb is off'),
+        button(quiet.active ? 'Turn off' : 'Turn on', () => act({ type: quiet.active ? 'quiet_off' : 'quiet_on' }))),
+      div('row', span(speaker.playing ? 'playing' : 'muted', speaker.playing ? `♪ ${speaker.title || 'Playing'}` : 'Nothing playing.'),
+        ...(speaker.playing ? [button('Stop', () => act({ type: 'stop' }))] : []))));
+}
+
+/** "name | 64 %" lines, as the download queues give them, become bars. */
+function liveContent(text) {
+  return String(text).split('\n').map((row) => {
+    const found = row.match(/^(.*) \| (\d+) %$/);
+    if (!found) return el('p', { textContent: row });
+    return div('download', div('row', span('', found[1]), span('muted', `${found[2]} %`)), el('progress', { max: 100, value: Number(found[2]) }));
+  });
+}
+
+const ICONS = { Plex: '🎬', Containers: '📦', 'Server load': '📈', Transmission: '⬇️', SABnzbd: '⬇️', Lidarr: '🎵', Navidrome: '🎵', Unraid: '🗄️', UPS: '🔋', 'Uptime Kuma': '💓', Syncthing: '🔁', 'Cron jobs': '⏱️', Prometheus: '🚨', Grafana: '🚨', 'Sonarr and Radarr': '📺' };
 
 function draw() {
   if (!state) return;
-  const { speaker, pending, ringing, reminders, lists } = state;
-  const badge = (textContent, kind = '') => el('span', { className: `badge ${kind}`, textContent });
+  const { pending, ringing, reminders, lists } = state;
   const banners = [];
-  if (ringing) banners.push(el('div', { className: 'card alert' }, line(`🔔 ${ringing}`, el('button', { type: 'button', textContent: 'Stop', onclick: () => act({ type: 'stop' }) }))));
+  if (ringing) banners.push(div('card alert ringing', div('row', span('', `🔔 ${ringing}`), button('Stop', () => act({ type: 'stop' }), ''))));
   if (pending) {
-    banners.push(el('div', { className: 'card alert' },
+    banners.push(div('card alert',
       el('p', { textContent: `Waiting for confirmation (${clock(pending.expires - (Date.now() + offset))}): ${pending.summary}` }),
-      el('div', { className: 'row' },
-        ...(pending.phoneOnly ? [muted('Confirm it on your phone.')] : [el('button', { type: 'button', textContent: 'Confirm', onclick: () => act({ type: 'confirm', id: pending.id }) })]),
-        el('button', { type: 'button', className: 'ghost', textContent: 'Cancel', onclick: () => act({ type: 'reject', id: pending.id }) }))));
+      div('row',
+        ...(pending.phoneOnly ? [muted('Confirm it on your phone.')] : [button('Confirm', () => act({ type: 'confirm', id: pending.id }), '')]),
+        button('Cancel', () => act({ type: 'reject', id: pending.id }), 'ghost'))));
   }
 
-  const speakerText = !speaker.configured ? 'No speaker set up' : speaker.connected ? 'Speaker connected' : `Speaker offline${speaker.error ? `: ${speaker.error}` : ''}`;
-  const status = tile('Assistant',
-    el('p', {}, badge(MODES[state.mode] ?? state.mode, 'ok'), ' ', badge(speakerText, speaker.connected ? 'ok' : speaker.configured ? 'bad' : '')),
-    ...(speaker.playing ? [line(`♪ ${speaker.title || 'Playing'}`, el('button', { type: 'button', className: 'ghost small', textContent: 'Stop', onclick: () => act({ type: 'stop' }) }))] : [muted('Nothing playing.')]),
-    ...(state.weather ? [el('p', { textContent: state.weather })] : [muted('Set your location in Integrations → Weather.')]));
+  const simple = (icon, title, list, empty) => tile(icon, title, lists[list].length,
+    ...(lists[list].length ? lists[list].map((item) => div('item', span('', item), removeButton(list, item))) : [muted(empty)]));
+  const section = (title, ...cards) => (cards.length ? [el('h4', { textContent: title }), div('cols', ...cards)] : []);
 
-  const simple = (title, list, empty) => tile(title, ...(lists[list].length ? lists[list].map((item) => line(item, removeButton(list, item))) : [muted(empty)]));
+  const services = state.connections.length ? [tile('🔌', 'Services', state.connections.length, div('pills', ...state.connections.map((c) => {
+    const down = c.includes('NOT responding');
+    return span(`pill dot ${down ? 'bad' : 'ok'}`, `${c.split(':')[0]}${down ? ' · unreachable' : ''}`);
+  })))] : [];
 
   $('dashBanners').replaceChildren(...banners);
   $('dashboard').replaceChildren(
-    status,
-    tile(`Timers, alarms and reminders (${reminders.length})`, ...(reminders.length ? reminders.map(reminderRow) : [muted('None. Try “set a 10 minute timer”.')])),
-    simple('Shopping list', 'list_shopping', 'Empty.'),
-    simple('To-do', 'list_todo', 'Empty.'),
-    simple('Notes', 'notes', 'No notes.'),
-    ...(state.routines.length ? [tile('Routines', ...state.routines.map((r) => el('div', {},
-      el('p', { textContent: [r.phrase, r.at].filter(Boolean).join(' · ') }), muted(r.orders))))] : []),
-    ...state.live.map((c) => tile(c.title, el('pre', { textContent: c.text }))),
-    ...(state.connections.length ? [tile('Services', ...state.connections.map((c) => {
-      const [name] = c.split(':');
-      const down = c.includes('NOT responding');
-      return line(name, badge(down ? 'Unreachable' : 'Reachable', down ? 'bad' : 'ok'));
-    }))] : []),
-    tile('Recent activity', ...(state.activity.length ? state.activity.map((e) => el('div', {},
-      muted([e.at && new Date(e.at).toLocaleTimeString('en-GB'), e.source].filter(Boolean).join(' · ')),
-      el('p', { textContent: [e.text, e.answer].filter(Boolean).join(' → ') }))) : [muted('Nothing yet.')])));
+    hero(),
+    div('card',
+      el('header', {}, span('icon', '⏳'), el('h3', { textContent: 'Timers, alarms and reminders' }), ...(reminders.length ? [span('count', String(reminders.length))] : [])),
+      reminders.length ? div('timers', ...reminders.map(timerTile)) : muted('None. Try “set a 10 minute timer”.')),
+    ...section('Yours',
+      simple('🛒', 'Shopping list', 'list_shopping', 'Empty.'),
+      simple('✅', 'To-do', 'list_todo', 'Empty.'),
+      simple('📝', 'Notes', 'notes', 'No notes.'),
+      ...(state.routines.length ? [tile('🔄', 'Routines', 0, ...state.routines.map((r) => div('routine',
+        div('row', span('', r.phrase || 'Scheduled'), ...(r.at ? [span('pill', r.at)] : [])), muted(r.orders))))] : [])),
+    ...section('Server', ...state.live.map((c) => tile(ICONS[c.title] ?? '•', c.title, 0, ...liveContent(c.text))), ...services),
+    el('h4', { textContent: 'Recent activity' }),
+    div('card activity', ...(state.activity.length ? state.activity.map((e) => div('entry',
+      span('muted', e.at ? new Date(e.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : ''),
+      div('', el('p', { textContent: e.text }), ...(e.answer ? [muted(e.answer)] : [])),
+      span('pill', e.source))) : [muted('Nothing yet.')])));
 }
 
 async function refresh() {
@@ -94,7 +128,7 @@ async function refresh() {
   try {
     state = await request('/api/dashboard');
     offset = state.now - Date.now();
-    $('dashError').textContent = '';
+    $('dashError').textContent = state.listsError ? `Nextcloud lists: ${state.listsError}` : '';
     draw();
   } catch (err) { $('dashError').textContent = err.message; }
 }

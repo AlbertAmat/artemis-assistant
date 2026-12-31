@@ -1,4 +1,5 @@
 import { startDashboard } from './dashboard.js';
+import { startTour } from './tour.js';
 
 export const $ = (id) => document.getElementById(id);
 export const el = (tag, props = {}, ...children) => {
@@ -12,6 +13,7 @@ const CARDS = {
   integrations: [
     ['Assistant', 'Server address and time zone', [['PUBLIC_URL', 'Public URL of this server', 'http://192.168.1.10:8787'], ['TZ', 'Time zone', 'Europe/Madrid'], ['ASSISTANT_MODE', 'Mode']]],
     ['Weather', 'Your location, for the forecast (Open-Meteo)', [['WEATHER_LOCATION', 'Town, or latitude,longitude', 'Girona']]],
+    ['Do not disturb', 'Quiet hours. Alarms still ring', [['QUIET_HOURS', 'Hours, e.g. 23:00-07:30', '23:00-07:30'], ['QUIET_VOLUME', 'Speaker volume while quiet (0-100)', '20']]],
     ['Radio', 'Your own stations (others are searched online)', [['RADIO_STATIONS', 'Name=URL; Name=URL', 'Jazz=https://example.org/jazz.mp3']]],
     ['Routines', 'One phrase or a time that runs several orders', [1, 2, 3].flatMap((n) => [
       [`ROUTINE_${n}_PHRASE`, `Routine ${n}: phrase`, n === 1 ? 'good morning' : ''],
@@ -27,7 +29,8 @@ const CARDS = {
     ['qBittorrent', 'Search and download', [['QBIT_URL', 'URL'], ['QBIT_USER', 'Username'], ['QBIT_PASSWORD', 'Password']]],
     ['Uptime Kuma', 'Monitors and outage alerts', [['UPTIMEKUMA_URL', 'URL'], ['UPTIMEKUMA_API_KEY', 'API key']]],
     ['Home Assistant', 'Lights, plugs and sensors', [['HOMEASSISTANT_URL', 'URL'], ['HOMEASSISTANT_TOKEN', 'Long-lived access token']]],
-    ['Nextcloud', 'Calendar, contacts and files', [['NEXTCLOUD_URL', 'URL'], ['NEXTCLOUD_USER', 'Username'], ['NEXTCLOUD_APP_PASSWORD', 'App password'], ['NEXTCLOUD_CALENDAR', 'Calendar', 'personal']]],
+    ['Nextcloud', 'Calendar, contacts and files', [['NEXTCLOUD_URL', 'URL'], ['NEXTCLOUD_USER', 'Username'], ['NEXTCLOUD_APP_PASSWORD', 'App password'], ['NEXTCLOUD_CALENDAR', 'Calendar', 'personal'], ['NEXTCLOUD_SHOPPING_LIST', 'Task list for shopping (optional)', 'Compra'], ['NEXTCLOUD_TODO_LIST', 'Task list for to-dos (optional)', 'Tareas'], ['NEXTCLOUD_MUSIC_FOLDER', 'Folder for downloaded songs (optional)', 'Music']]],
+    ['Spotify', 'Play by voice (needs Premium)', [['SPOTIFY_CLIENT_ID', 'Client ID of your Spotify app'], ['SPOTIFY_DEVICE', 'Speaker name in Spotify', 'Kitchen']]],
     ['Mail', 'Read and send through IMAP/SMTP', [['MAIL_HOST', 'Host'], ['MAIL_IMAP_PORT', 'IMAP port', '1143'], ['MAIL_SMTP_PORT', 'SMTP port', '1025'], ['MAIL_USER', 'Username'], ['MAIL_PASSWORD', 'Password'], ['MAIL_SELF_SIGNED', 'Accept self-signed certificate (true/false)', 'false'], ['MAIL_CODES', 'Say verification codes aloud (true/false)', 'false']]],
     ['ntfy', 'Phone notifications and confirmations', [['NTFY_URL', 'URL'], ['NTFY_TOPIC', 'Topic'], ['NTFY_TOKEN', 'Token']]],
     ['Vaultisse', 'Health checks and stats', [['VAULTISSE_URL', 'URL'], ['VAULTISSE_STATS_URL', 'Stats URL'], ['VAULTISSE_STATS_TOKEN', 'Stats token']]],
@@ -127,6 +130,7 @@ async function load() {
         el('span', { className: `badge${set ? ' ok' : ''}`, textContent: set ? 'Configured' : unset })),
       el('div', { className: 'body' }, ...present.map(([key, label, example]) => field(fields.get(key), label, example))));
     details.dataset.name = name;
+    details.dataset.added = set;
     return details;
   };
   // A new field without a card must not disappear from the web.
@@ -137,13 +141,54 @@ async function load() {
     const all = id === 'integrations' ? [...cards, ...services, ...(rest.length ? [['Other', 'More settings', rest]] : [])] : cards;
     $(id).replaceChildren(...all.map(card));
   }
+  await spotifyLogin();
   filterCards();
   await loadApis();
 }
 
+/** Allows the assistant into the Spotify account, from inside its card. */
+async function spotifyLogin() {
+  const card = document.querySelector('[data-name=Spotify]');
+  if (!card) return;
+  const { configured, connected } = await request('/api/spotify');
+  const message = el('p', { className: 'muted', textContent: connected ? 'Account connected.' : configured ? 'Not connected yet.' : 'Create an app at developer.spotify.com with the redirect URI http://127.0.0.1:8787/spotify, paste its Client ID here and save.' });
+  card.querySelector('.body').append(message);
+  if (connected) return;
+  card.dataset.added = false;
+  Object.assign(card.querySelector('.badge'), { className: 'badge', textContent: 'Not set' });
+  if (!configured) return;
+  // No "name", so it is not sent with the settings.
+  const address = el('input', { type: 'text', placeholder: 'http://127.0.0.1:8787/spotify?code=…', autocomplete: 'off' });
+  const link = el('a', { target: '_blank', rel: 'noopener noreferrer', textContent: 'Open Spotify and allow access', hidden: true });
+  const connect = el('button', { type: 'button', textContent: 'Connect account' });
+  const done = el('button', { type: 'button', textContent: 'Finish', hidden: true });
+  const paste = el('label', { hidden: true }, 'Then the page will not load. That is expected: paste its whole address here', address);
+  const run = async (fn) => { try { await fn(); } catch (err) { message.textContent = err.message; } };
+  connect.onclick = () => run(async () => {
+    link.href = (await request('/api/spotify/start', {})).url;
+    link.hidden = paste.hidden = done.hidden = false;
+    connect.hidden = true;
+  });
+  done.onclick = () => run(async () => { await request('/api/spotify/finish', { address: address.value }); await load(); });
+  card.querySelector('.body').append(connect, link, paste, done);
+}
+
+let show = 'all';
+
 function filterCards() {
   const wanted = $('filter').value.trim().toLowerCase();
-  for (const card of $('integrations').children) card.hidden = !card.querySelector('summary div').textContent.toLowerCase().includes(wanted);
+  const cards = [...$('integrations').children];
+  for (const card of cards) {
+    const added = card.dataset.added === 'true';
+    card.hidden = !card.querySelector('summary div').textContent.toLowerCase().includes(wanted) || (show !== 'all' && added !== (show === 'added'));
+  }
+  const total = cards.filter((c) => c.dataset.added === 'true').length;
+  for (const button of document.querySelectorAll('[data-show]')) {
+    const count = { all: cards.length, added: total, missing: cards.length - total }[button.dataset.show];
+    button.textContent = `${{ all: 'All', added: 'Added', missing: 'Not added' }[button.dataset.show]} (${count})`;
+    button.setAttribute('aria-pressed', button.dataset.show === show);
+  }
+  $('noCards').hidden = cards.some((c) => !c.hidden);
 }
 
 // The fields have no "name", so they are not sent with the main form.
@@ -233,6 +278,7 @@ for (const tab of document.querySelectorAll('[data-tab]')) {
 }
 
 $('filter').addEventListener('input', filterCards);
+for (const button of document.querySelectorAll('[data-show]')) button.addEventListener('click', () => { show = button.dataset.show; filterCards(); });
 // Enter in the search box must not save the settings.
 $('filter').addEventListener('keydown', (e) => { if (e.key === 'Enter') e.preventDefault(); });
 
@@ -274,6 +320,7 @@ async function enter() {
   $('loginWrap').hidden = true;
   $('app').hidden = false;
   await startDashboard();
+  await startTour(load);
 }
 
 async function start() {
@@ -300,6 +347,7 @@ on('login', 'submit', 'loginError', async () => {
   await enter();
 });
 on('reload', 'click', 'status', showLog);
+on('guide', 'click', 'status', () => startTour(load, { force: true }));
 on('addApi', 'click', 'status', async () => { $('apis').append(apiCard()); });
 on('sip', 'click', 'status', async () => { await request('/api/echo/sip', {}); $('status').textContent = 'Account sent. If you just edited it, save first.'; });
 on('logout', 'click', 'status', async () => { await request('/api/logout', {}); location.reload(); });
