@@ -8,7 +8,7 @@ const el = (tag, props = {}, ...children) => {
 // Cada tarjeta: título, descripción y campos [clave, etiqueta, ejemplo]. El primer campo indica si está configurada.
 const CARDS = {
   integrations: [
-    ['Assistant', 'Server address and time zone', [['PUBLIC_URL', 'Public URL of this server', 'http://192.168.1.10:8787'], ['TZ', 'Time zone', 'Europe/Madrid']]],
+    ['Assistant', 'Server address and time zone', [['PUBLIC_URL', 'Public URL of this server', 'http://192.168.1.10:8787'], ['TZ', 'Time zone', 'Europe/Madrid'], ['ASSISTANT_MODE', 'Mode']]],
     ['Ollama', 'Language model', [['OLLAMA_URL', 'URL', 'http://localhost:11434'], ['OLLAMA_MODEL', 'Model', 'qwen3:8b'], ['OLLAMA_THINK', 'Thinking mode']]],
     ['Jellyfin', 'Media library', [['JELLYFIN_URL', 'URL'], ['JELLYFIN_API_KEY', 'API key']]],
     ['Plex', 'Media library and sessions', [['PLEX_URL', 'URL', 'http://192.168.1.10:32400'], ['PLEX_TOKEN', 'Token']]],
@@ -25,7 +25,6 @@ const CARDS = {
     ['UPS', 'Battery status through apcupsd', [['UPS_ADDRESS', 'Address', '192.168.1.10:3551']]],
     ['Backups', 'Heartbeat from your backup script', [['HEARTBEAT_TOKEN', 'Heartbeat token']]],
     ['News', 'RSS or Atom headlines', [['NEWS_FEEDS', 'Feed URLs, separated by spaces']]],
-    ['Custom APIs', 'Any HTTP API', [['GENERIC_APIS', 'Definitions (JSON list)', '[{"name": "printer", "description": "3D printer status", "url": "http://…"}]'], ['GENERIC_SECRETS', 'Secrets (JSON object)', '{"printer": "key"}']]],
   ],
   voice: [
     ['Language and voice', 'What it understands and how it sounds. A new voice is downloaded the first time.', [['LANGUAGE_CODE', 'Language'], ['PIPER_VOICE', 'Voice']]],
@@ -60,7 +59,7 @@ function select(f, options) {
 }
 const voiceOptions = (language) => (choices.languages[language || 'es']?.voices ?? []).map((v) => [v, v.replace(/-/g, ' · ')]);
 
-async function api(path, body) {
+async function request(path, body) {
   const res = await fetch(path, { method: body ? 'POST' : 'GET', body: body && JSON.stringify(body) });
   const data = await res.json();
   if (!res.ok) throw new Error(data.error);
@@ -68,6 +67,11 @@ async function api(path, body) {
 }
 
 function field(f, label, example = '') {
+  if (f.key === 'ASSISTANT_MODE') {
+    const node = el('select', { name: f.key }, el('option', { value: '', textContent: 'AI (Ollama)' }), el('option', { value: 'commands', textContent: 'Fixed commands (no AI)' }));
+    node.value = f.value;
+    return el('label', {}, label, node);
+  }
   if (f.key === 'OLLAMA_THINK') {
     const node = el('select', { name: f.key }, el('option', { value: '', textContent: 'Off (faster)' }), el('option', { value: 'on', textContent: 'On (model default, slower)' }));
     node.value = f.value;
@@ -76,21 +80,19 @@ function field(f, label, example = '') {
   if (f.key === 'LANGUAGE_CODE') return el('label', {}, label, select(f, Object.keys(choices.languages).map((code) => [code, LANGUAGE_NAMES[code] ?? code])));
   if (f.key === 'PIPER_VOICE') return el('label', {}, label, select(f, voiceOptions(document.querySelector('[name=LANGUAGE_CODE]')?.value ?? choices.language)));
   if (f.key === 'WAKE_WORD') return el('label', {}, label, select(f, choices.words));
-  const long = f.key === 'GENERIC_APIS';
-  const input = el(long ? 'textarea' : 'input', {
+  const input = el('input', {
     name: f.key, value: f.value, autocomplete: 'off', spellcheck: false,
     placeholder: f.secret && f.set ? 'Saved (leave empty to keep)' : example,
   });
-  if (long) input.rows = 8;
-  else input.type = f.secret ? 'password' : 'text';
+  input.type = f.secret ? 'password' : 'text';
   return el('label', {}, label, input);
 }
 
 async function load() {
-  const fields = new Map((await api('/api/settings')).map((f) => [f.key, f]));
-  const echo = await api('/api/echo');
+  const fields = new Map((await request('/api/settings')).map((f) => [f.key, f]));
+  const echo = await request('/api/echo');
   choices = {
-    languages: await api('/api/voices'),
+    languages: await request('/api/voices'),
     language: fields.get('LANGUAGE_CODE')?.value,
     words: echo.wakeWords.length ? echo.wakeWords.map((w) => [w.id, w.name]) : WAKE_WORDS,
   };
@@ -109,11 +111,81 @@ async function load() {
   };
   // Un campo nuevo sin tarjeta no debe desaparecer de la web.
   const known = new Set(Object.values(CARDS).flat().flatMap(([, , list]) => list.map(([key]) => key)));
-  const rest = [...fields.keys()].filter((key) => !known.has(key)).map((key) => [key, key]);
+  const rest = [...fields.keys()].filter((key) => !known.has(key) && !key.startsWith('GENERIC_')).map((key) => [key, key]);
   for (const [id, cards] of Object.entries(CARDS)) {
     const all = id === 'integrations' && rest.length ? [...cards, ['Other', 'More settings', rest]] : cards;
     $(id).replaceChildren(...all.map(card));
   }
+  await loadApis();
+}
+
+// Los campos no llevan "name": así no viajan con el formulario general.
+function apiCard(api = { name: '', description: '', url: '', method: 'GET', auth: 'none', user: '', authHeader: '', body: '' }) {
+  const inputs = {};
+  const row = (key, label, node) => { inputs[key] = node; return el('label', {}, label, node); };
+  const input = (key, label, placeholder = '', type = 'text') =>
+    row(key, label, el('input', { type, value: api[key] ?? '', placeholder, autocomplete: type === 'password' ? 'new-password' : 'off', spellcheck: false }));
+  const choice = (key, label, options) => {
+    const node = el('select', {}, ...options.map(([value, textContent]) => el('option', { value, textContent })));
+    node.value = api[key];
+    return row(key, label, node);
+  };
+  const rows = [
+    input('name', 'Name', 'printer'),
+    input('description', 'Description (when should the assistant use it?)', '3D printer status'),
+    input('url', 'URL', 'http://192.168.1.30/api/status — use {{id}} for a parameter'),
+    choice('method', 'Method', [['GET', 'GET (read)'], ['POST', 'POST (asks to confirm)'], ['PUT', 'PUT (asks to confirm)'], ['PATCH', 'PATCH (asks to confirm)'], ['DELETE', 'DELETE (confirm on phone)']]),
+    choice('auth', 'Authentication', [['none', 'None'], ['bearer', 'Bearer token'], ['basic', 'Username and password'], ['header', 'API key in a header']]),
+    input('authHeader', 'Header name', 'X-Api-Key'),
+    input('user', 'Username'),
+    input('token', 'Token or password', api.hasToken ? 'Saved (leave empty to keep)' : '', 'password'),
+    row('body', 'JSON body (optional)', el('textarea', { rows: 3, value: api.body, placeholder: '{"state": "{{state}}"}' })),
+  ];
+  const show = () => {
+    const auth = inputs.auth.value;
+    inputs.authHeader.parentNode.hidden = auth !== 'header';
+    inputs.user.parentNode.hidden = auth !== 'basic';
+    inputs.token.parentNode.hidden = auth === 'none';
+    inputs.body.parentNode.hidden = ['GET', 'DELETE'].includes(inputs.method.value);
+  };
+  inputs.auth.addEventListener('change', show);
+  inputs.method.addEventListener('change', show);
+  show();
+
+  const message = el('pre', { role: 'status' });
+  const run = async (path, data) => {
+    try { await request(path, data); await loadApis(); }
+    catch (err) { message.textContent = err.message; }
+  };
+  const save = () => run('/api/apis', {
+    original: api.name, ...Object.fromEntries(Object.entries(inputs).map(([key, node]) => [key, node.parentNode.hidden ? '' : node.value])),
+  });
+  const buttons = [el('button', { type: 'button', textContent: api.name ? 'Save' : 'Add', onclick: save })];
+  // Borrar pide un segundo clic.
+  const remove = el('button', { type: 'button', className: 'ghost', textContent: api.name ? 'Delete' : 'Cancel' });
+  remove.onclick = () => {
+    if (!api.name) return details.remove();
+    if (remove.textContent === 'Delete') { remove.textContent = 'Click again to delete'; return; }
+    run('/api/apis/delete', { name: api.name });
+  };
+  buttons.push(remove);
+
+  const details = el('details', { className: 'card', open: !api.name },
+    el('summary', {},
+      el('div', {}, el('h3', { textContent: api.name || 'New API' }), el('p', { className: 'muted', textContent: api.description })),
+      el('span', { className: 'badge', textContent: api.method })),
+    el('div', { className: 'body' }, ...rows, ...buttons, message));
+  // Intro guarda esta API, no los ajustes generales.
+  details.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.target.tagName !== 'INPUT') return;
+    e.preventDefault();
+    save();
+  });
+  return details;
+}
+
+async function loadApis() {
+  $('apis').replaceChildren(...(await request('/api/apis')).map(apiCard));
 }
 
 function showTab(id) {
@@ -147,7 +219,7 @@ const on = (id, event, output, fn) => $(id).addEventListener(event, async (e) =>
 let setup = false;
 
 async function showLog() {
-  const entries = (await api('/api/log')).map((e) => {
+  const entries = (await request('/api/log')).map((e) => {
     const actions = (e.actions ?? []).map((a) => `${a.tool} ${a.args ?? ''} ${a.ok === false ? '(failed)' : ''}`).join(', ');
     const when = [e.at && new Date(e.at).toLocaleString('en-GB'), e.source].filter(Boolean).join(' · ');
     return el('li', { className: 'card' },
@@ -159,7 +231,7 @@ async function showLog() {
 }
 
 async function showEcho() {
-  const e = await api('/api/echo');
+  const e = await request('/api/echo');
   $('echo').textContent = e.connected ? 'Connected' : `Offline${e.error ? `: ${e.error}` : ''}`;
   $('echo').className = `badge${e.connected ? ' ok' : ''}`;
   $('words').textContent = e.wakeWords.map((w) => `${w.id} (${w.name})`).join(', ') || '-';
@@ -174,7 +246,7 @@ async function enter() {
 async function start() {
   try { await enter(); }
   catch {
-    setup = (await api('/api/status')).setup;
+    setup = (await request('/api/status')).setup;
     $('codeRow').hidden = !setup;
     $('enter').textContent = setup ? 'Create account' : 'Sign in';
     $('loginWrap').hidden = false;
@@ -190,21 +262,22 @@ function say(text, kind = '') {
 }
 
 on('login', 'submit', 'loginError', async () => {
-  await api(setup ? '/api/setup' : '/api/login', { code: $('code').value.trim(), user: $('user').value, password: $('password').value });
+  await request(setup ? '/api/setup' : '/api/login', { code: $('code').value.trim(), user: $('user').value, password: $('password').value });
   $('password').value = '';
   await enter();
 });
 on('reload', 'click', 'status', showLog);
-on('sip', 'click', 'status', async () => { await api('/api/echo/sip', {}); $('status').textContent = 'Account sent. If you just edited it, save first.'; });
-on('logout', 'click', 'status', async () => { await api('/api/logout', {}); location.reload(); });
+on('addApi', 'click', 'status', async () => { $('apis').append(apiCard()); });
+on('sip', 'click', 'status', async () => { await request('/api/echo/sip', {}); $('status').textContent = 'Account sent. If you just edited it, save first.'; });
+on('logout', 'click', 'status', async () => { await request('/api/logout', {}); location.reload(); });
 on('settings', 'submit', 'status', async () => {
-  await api('/api/settings', Object.fromEntries(new FormData($('settings'))));
+  await request('/api/settings', Object.fromEntries(new FormData($('settings'))));
   await load();
   $('status').textContent = 'Saved and applied.';
 });
 on('test', 'click', 'status', async () => {
   $('status').textContent = 'Testing...';
-  const results = await api('/api/test', {});
+  const results = await request('/api/test', {});
   for (const card of $('integrations').children) {
     const result = results.find((r) => r.startsWith(`${card.dataset.name}:`));
     if (!result) continue;
@@ -220,7 +293,7 @@ $('chat').addEventListener('submit', async (e) => {
   $('text').value = '';
   say(text, 'me');
   const reply = say('Thinking...');
-  try { reply.textContent = (await api('/api/chat', { text })).answer; }
+  try { reply.textContent = (await request('/api/chat', { text })).answer; }
   catch (err) { reply.textContent = err.message; reply.classList.add('err'); }
   $('messages').scrollTop = $('messages').scrollHeight;
 });

@@ -23,22 +23,17 @@ Cada función se activa al rellenar sus ajustes en la web.
 
 Además: recordatorios y temporizadores, y resumen del día (agenda, correo y noticias).
 
-## API genérica
-En `GENERIC_APIS` pon una lista JSON; cada elemento es una orden que el asistente puede usar:
+## API propias
+En **Integrations → Custom APIs → Add API** puedes añadir las que quieras, una por servicio:
 
-    [
-      {"name": "impresora", "description": "Estado de la impresora 3D",
-       "url": "http://192.168.1.20/api/job", "headers": {"X-Api-Key": "{{secret:impresora}}"}},
-      {"name": "reiniciar", "description": "Reinicia un servicio por su nombre", "method": "POST",
-       "url": "http://192.168.1.30/api/restart/{{servicio}}"}
-    ]
+- **Name** y **Description**: la descripción le dice al asistente cuándo usarla.
+- **URL**: la ruta completa. `{{algo}}` es un parámetro que se rellena en cada petición (nunca en el nombre del servidor).
+- **Method**: `GET` se ejecuta directamente; `POST`, `PUT` y `PATCH` piden confirmación; `DELETE` solo se confirma en el móvil.
+- **Authentication**: ninguna, *Bearer token*, usuario y contraseña, o una clave en una cabecera (p. ej. `X-Api-Key`).
 
-Y en `GENERIC_SECRETS` (no se vuelve a mostrar; al cambiarlo, escríbelo entero): `{"impresora": "la-clave"}`.
+El token se guarda cifrado, no vuelve al navegador y solo se envía al servidor para el que se guardó: si cambias de servidor hay que escribirlo otra vez. No se siguen redirecciones.
 
-- `{{parametro}}` en la ruta, la consulta o el `body` lo rellena el modelo; el servidor de la URL es fijo.
-- `{{secret:nombre}}` solo se sustituye en `headers`.
-- `GET` se ejecuta directamente. El resto de métodos pide confirmación; `DELETE`, solo en el móvil. Si un `GET` cambia algo, añade `"confirm": true`.
-- No se siguen redirecciones. Se pasan al modelo los primeros 2000 caracteres de la respuesta.
+Con órdenes fijas se llaman con "ejecuta <nombre> <parámetros>".
 
 ## Seguridad
 - Home Assistant no toca cerraduras, alarmas, puertas ni persianas. Los enchufes sí, sin confirmación: revisa qué hay conectado.
@@ -48,7 +43,7 @@ Y en `GENERIC_SECRETS` (no se vuelve a mostrar; al cambiarlo, escríbelo entero)
 - Un único usuario, contraseña de 12 caracteres o más, sesiones de 12 h y bloqueo de 15 min tras 5 fallos.
 
 ## Requisitos
-Docker y un Ollama accesible. Para desarrollo, Node 20 o superior.
+Docker y un Ollama accesible (no hace falta en el modo de órdenes fijas). Para desarrollo, Node 20 o superior.
 
 ## Instalar
 En la carpeta del proyecto:
@@ -80,6 +75,36 @@ Quien tenga a la vez los datos y la clave (p. ej. root en el servidor) puede des
 
 ## Red
 La web va por HTTP: usa LAN de confianza o ponla tras HTTPS (p. ej. `tailscale serve`). No la abras a internet.
+
+## Sin IA: órdenes fijas
+En **Integrations → Assistant → Mode** elige *Fixed commands (no AI)*. No hace falta Ollama: cada frase conocida llama directamente a la función y responde al momento. La voz (Whisper y Piper) sigue igual.
+
+Se puede hablar con naturalidad: "oye, ¿puedes apagar la luz del salón, por favor?" vale igual que "apaga la luz del salón". Di **"ayuda"** para oír las órdenes de lo que tengas configurado.
+
+| Para | Ejemplos |
+|---|---|
+| Luces y enchufes | "enciende la luz del salón", "pon la luz de la cocina", "apaga todas las luces", "apágala", "activa la escena cine" |
+| Sensores | "qué temperatura hace en el salón", "está encendida la estufa", "cómo está la puerta" |
+| Temporizadores y alarmas | "pon 10 minutos", "temporizador de una hora y media", "despiértame a las siete y media", "cuánto queda", "cancela los avisos" |
+| Recordatorios | "recuérdame sacar la basura en media hora", "recuérdame llamar a mamá mañana a las 6 de la tarde" |
+| Agenda | "qué tengo mañana", "qué tengo esta semana", "apunta dentista el viernes a las 10 y media" |
+| Correo y noticias | "¿tengo correo nuevo?", "léeme las noticias", "resumen del día" |
+| Multimedia | "actualiza Plex", "tenemos la peli Alien", "quién está viendo Plex", "qué se estrena esta semana", "cómo van las descargas" |
+| Descargas | "quiero descargar Big Buck Bunny", "descarga el segundo", "confirmo descarga" |
+| Servidor | "¿va todo bien?", "cómo está el servidor", "cuánto espacio queda", "cómo está el SAI", "cuándo fue la última copia" |
+| Contactos | "cuál es el teléfono de Ana", "llama a Ana con mi móvil" |
+| API propias | "ejecuta impresora", o solo "impresora" |
+| Charla | "hola", "qué hora es", "qué día es", "repite", "gracias" |
+
+Además:
+- Si hay varios dispositivos, pregunta cuál y basta con responder "la del techo".
+- Se pueden encadenar: "enciende la luz y actualiza Plex".
+
+Limitaciones:
+- No razona: una forma de decirlo que no esté prevista no la entiende. Lo que falle queda en **Activity**, y de ahí se pueden añadir órdenes en `src/commands.js`.
+- Entiende castellano y algunas formas en catalán e inglés, pero **responde en castellano**.
+- No permite redactar correos.
+- Las confirmaciones funcionan igual que con IA.
 
 ## Ollama
 Fuera del contenedor: `ollama pull qwen3:8b` y pon su URL en la web.

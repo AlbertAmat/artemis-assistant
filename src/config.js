@@ -4,6 +4,7 @@ export function loadConfig(env = process.env) {
   const { language, voice } = speech(env.LANGUAGE_CODE, env.PIPER_VOICE);
   return {
     speech: { language, voice },
+    mode: env.ASSISTANT_MODE === 'commands' ? 'commands' : 'ai',
     port: Number(env.PORT || 8787),
     publicUrl: env.PUBLIC_URL,
     timezone: env.TZ || 'Europe/Madrid',
@@ -14,7 +15,7 @@ export function loadConfig(env = process.env) {
     radarr: { url: env.RADARR_URL, apiKey: env.RADARR_API_KEY },
     uptimeKuma: { url: env.UPTIMEKUMA_URL, apiKey: env.UPTIMEKUMA_API_KEY },
     homeAssistant: { url: env.HOMEASSISTANT_URL, token: env.HOMEASSISTANT_TOKEN },
-    generic: { apis: env.GENERIC_APIS, secrets: env.GENERIC_SECRETS },
+    generic: { apis: env.GENERIC_APIS, secrets: env.GENERIC_SECRETS, tokens: env.GENERIC_TOKENS },
     qbit: { url: env.QBIT_URL, user: env.QBIT_USER, password: env.QBIT_PASSWORD },
     nextcloud: {
       url: env.NEXTCLOUD_URL, user: env.NEXTCLOUD_USER,

@@ -7,6 +7,11 @@ import { genericTools, parseApis } from '../src/tools/generic.js';
 import { homeAssistantTools } from '../src/tools/homeassistant.js';
 import { plexRefresh } from '../src/tools/plex.js';
 import { monitors } from '../src/tools/uptimekuma.js';
+import { createSettings } from '../src/settings.js';
+import { createVault } from '../src/crypto.js';
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 const api = (extra) => ({ name: 'x', description: 'd', url: 'http://h/a/{{id}}', ...extra });
 const generic = (apis, calls) => {
@@ -79,4 +84,33 @@ test('uptime kuma: avisa una vez de la caída y de la recuperación', async () =
   const tick = createJobs({ config, store, say: async (t) => said.push(t), fetchFn });
   for (const next of [0, 0, 2, 1, 1]) { state = next; await tick(); }
   assert.deepEqual(said, ['Web está caído.', 'Web vuelve a funcionar.']);
+});
+
+test('api propias desde la web: token cifrado, nunca devuelto y atado a su servidor', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'as-'));
+  const vault = createVault('clave-maestra-de-prueba', join(dir, 'salt'));
+  const settings = createSettings({}, join(dir, 'config.enc'), vault);
+  const base = { description: 'd', method: 'GET' };
+  settings.saveApi({ ...base, name: 'Mi Impresora', url: 'http://a/s', auth: 'bearer', token: 'tok-secreto' });
+  settings.saveApi({ ...base, name: 'nas', url: 'http://b/s', auth: 'basic', user: 'u', token: 'clave' });
+  settings.saveApi({ ...base, name: 'luz', url: 'http://c/s', auth: 'header', authHeader: 'X-Api-Key', token: 'k3' });
+  assert.ok(!JSON.stringify([settings.apis(), settings.view()]).includes('tok-secreto'));
+  assert.ok(!readFileSync(join(dir, 'config.enc')).toString().includes('tok-secreto'));
+
+  const sent = {};
+  const fetchFn = async (url, options) => { sent[new URL(url).host] = options.headers; return new Response('ok'); };
+  const run = async () => { for (const t of genericTools(settings.config(), { fetchFn })) await t.run({}); };
+  await run();
+  assert.equal(sent.a.Authorization, 'Bearer tok-secreto');
+  assert.equal(sent.b.Authorization, `Basic ${Buffer.from('u:clave').toString('base64')}`);
+  assert.equal(sent.c['X-Api-Key'], 'k3');
+
+  // Editar sin escribir el token lo conserva; cambiar de servidor obliga a escribirlo.
+  const edit = { ...base, original: 'mi_impresora', name: 'impresora', auth: 'bearer' };
+  settings.saveApi({ ...edit, url: 'http://a/otra' });
+  assert.equal(settings.apis()[0].hasToken, true);
+  assert.throws(() => settings.saveApi({ ...edit, original: 'impresora', url: 'http://malo/s' }), /token again/);
+  assert.throws(() => settings.saveApi({ ...base, name: 'NAS', url: 'http://d', auth: 'none' }), /already/);
+  settings.deleteApi('nas');
+  assert.deepEqual(settings.apis().map((a) => a.name), ['impresora', 'luz']);
 });

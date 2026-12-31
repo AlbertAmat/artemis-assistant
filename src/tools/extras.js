@@ -4,7 +4,7 @@ import { request } from '../http.js';
 const xml = (s) => String(s).replace(/[<>&'"]/g, (c) => `&#${c.charCodeAt(0)};`);
 const clean = (s) => s.replace(/<!\[CDATA\[|\]\]>|<[^>]*>/g, '').trim();
 
-export function reminderTools(_config, { store, now = Date.now }) {
+export function reminderTools(_config, { store, now = Date.now, confirmations }) {
   return [{
     name: 'remind',
     description: 'Crea un aviso o temporizador dentro de N minutos',
@@ -13,6 +13,25 @@ export function reminderTools(_config, { store, now = Date.now }) {
       if (!(minutes > 0 && minutes <= 525600)) return 'Minutos no válidos.';
       store.set('reminders', [...store.get('reminders', []), { id: randomUUID(), text: String(text), at: now() + minutes * 60000 }]);
       return `Aviso creado para dentro de ${minutes} minutos.`;
+    },
+  }, {
+    name: 'list_reminders',
+    description: 'Lista los avisos y temporizadores pendientes',
+    parameters: { type: 'object', properties: {} },
+    async run() {
+      const all = [...store.get('reminders', [])].sort((a, b) => a.at - b.at);
+      return all.map((r) => `${r.text}: faltan ${Math.max(1, Math.round((r.at - now()) / 60000))} min`).join('\n') || 'No hay avisos pendientes.';
+    },
+  }, {
+    name: 'cancel_reminders',
+    description: 'Borra todos los avisos y temporizadores. Pide confirmación.',
+    parameters: { type: 'object', properties: {} },
+    async run() {
+      const ids = store.get('reminders', []).map((r) => r.id);
+      if (!ids.length) return { final: 'No hay avisos pendientes.' };
+      // Solo se borran los que había al preguntar.
+      confirmations.create(`Borrar ${ids.length} avisos`, async () => store.set('reminders', store.get('reminders', []).filter((r) => !ids.includes(r.id))));
+      return { final: `¿Borro ${ids.length === 1 ? 'el aviso pendiente' : `los ${ids.length} avisos pendientes`}? Di "confirmo" o "cancela".` };
     },
   }];
 }

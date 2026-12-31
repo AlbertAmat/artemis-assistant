@@ -77,7 +77,7 @@ export function createServer(settings, { fetchFn = fetch, stateFile, logFile, va
 
   // Cualquier respuesta HTTP cuenta como alcanzable; no valida credenciales.
   const testConnections = () => Promise.all(
-    Object.entries({ Ollama: config.ollama, Jellyfin: config.jellyfin, qBittorrent: config.qbit, Nextcloud: config.nextcloud, ntfy: config.ntfy, Vaultisse: config.vaultisse,
+    Object.entries({ Ollama: config.mode === 'ai' ? config.ollama : {}, Jellyfin: config.jellyfin, qBittorrent: config.qbit, Nextcloud: config.nextcloud, ntfy: config.ntfy, Vaultisse: config.vaultisse,
       Plex: config.plex, Sonarr: config.sonarr, Radarr: config.radarr, 'Uptime Kuma': config.uptimeKuma, 'Home Assistant': config.homeAssistant })
       .filter(([, service]) => service.url)
       .map(async ([name, { url }]) => {
@@ -158,6 +158,20 @@ export function createServer(settings, { fetchFn = fetch, stateFile, logFile, va
         try { settings.update(JSON.parse(raw)); }
         catch (err) { return send(400, { error: err.message }); }
         audit.add({ source: 'web', text: 'settings changed' });
+        apply();
+        return send(200, { ok: true });
+      }
+      if (route === 'GET /api/apis') return send(200, settings.apis());
+      if (route === 'POST /api/apis' || route === 'POST /api/apis/delete') {
+        const remove = route.endsWith('delete');
+        let name;
+        try {
+          const input = JSON.parse(raw);
+          name = String(input.name ?? '').slice(0, 60);
+          if (remove) settings.deleteApi(name);
+          else settings.saveApi(input);
+        } catch (err) { return send(400, { error: err.message }); }
+        audit.add({ source: 'web', text: `custom API ${remove ? 'removed' : 'saved'}: ${name}` });
         apply();
         return send(200, { ok: true });
       }

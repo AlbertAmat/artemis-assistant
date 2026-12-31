@@ -1,8 +1,10 @@
 import { request } from './http.js';
 import { LANGUAGES } from './voice/voices.js';
+import { runCommand } from './commands.js';
 
 export function createAgent({ config, tools, confirmations, fetchFn, audit }) {
   const history = [];
+  const memory = {}; // órdenes fijas: último dispositivo, pregunta pendiente, última respuesta
   let queue = Promise.resolve();
   // Una petición cada vez: web y voz comparten historial y confirmaciones.
   return (text, { source = 'web' } = {}) => {
@@ -20,6 +22,8 @@ export function createAgent({ config, tools, confirmations, fetchFn, audit }) {
       actions.push({ tool: 'confirmación', result: confirmed });
       return confirmed;
     }
+
+    if (config.mode === 'commands') return runCommand(text, { tools, timeZone: config.timezone, actions, memory });
 
     const now = new Date().toLocaleString('sv-SE', { timeZone: config.timezone, timeZoneName: 'longOffset' });
     const messages = [

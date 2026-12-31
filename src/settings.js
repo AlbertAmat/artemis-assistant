@@ -1,10 +1,10 @@
 import { readSealed, writeSealed } from './files.js';
 import { loadConfig } from './config.js';
 import { LANGUAGES, VOICES } from './voice/voices.js';
-import { parseApis, parseSecrets } from './tools/generic.js';
+import { parseApis, parseSecrets, parseTokens, originOf } from './tools/generic.js';
 
 export const FIELDS = [
-  'PUBLIC_URL', 'TZ', 'OLLAMA_URL', 'OLLAMA_MODEL', 'OLLAMA_THINK', 'JELLYFIN_URL', 'JELLYFIN_API_KEY',
+  'PUBLIC_URL', 'TZ', 'ASSISTANT_MODE', 'OLLAMA_URL', 'OLLAMA_MODEL', 'OLLAMA_THINK', 'JELLYFIN_URL', 'JELLYFIN_API_KEY',
   'PLEX_URL', 'PLEX_TOKEN', 'SONARR_URL', 'SONARR_API_KEY', 'RADARR_URL', 'RADARR_API_KEY',
   'UPTIMEKUMA_URL', 'UPTIMEKUMA_API_KEY', 'HOMEASSISTANT_URL', 'HOMEASSISTANT_TOKEN', 'GENERIC_APIS', 'GENERIC_SECRETS',
   'LANGUAGE_CODE', 'PIPER_VOICE',
@@ -23,6 +23,16 @@ const isSecret = (k) => /PASSWORD|API_KEY|TOKEN|SECRET/.test(k);
 export function createSettings(env = process.env, file = env.CONFIG_FILE, vault) {
   let saved = readSealed(file, vault);
   const values = () => ({ ...env, ...saved });
+  const write = (next) => { writeSealed(file, vault, next); saved = next; };
+  const apiList = () => JSON.parse(values().GENERIC_APIS || '[]');
+  const tokens = () => parseTokens(values().GENERIC_TOKENS);
+  const writeApis = (list, keys) => {
+    const json = JSON.stringify(list);
+    parseApis(json); // valida antes de guardar
+    write({ ...saved, GENERIC_APIS: json, GENERIC_TOKENS: JSON.stringify(keys) });
+  };
+  // "Mi Impresora 3D" -> mi_impresora_3d
+  const slug = (name) => String(name ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
 
   return {
     config: () => loadConfig(values()),
@@ -40,13 +50,58 @@ export function createSettings(env = process.env, file = env.CONFIG_FILE, vault)
         if (key === 'TZ' && clean) new Intl.DateTimeFormat('es', { timeZone: clean });
         if (key === 'LANGUAGE_CODE' && clean && !Object.hasOwn(LANGUAGES, clean)) throw new Error('Unsupported language');
         if (key === 'PIPER_VOICE' && clean && !VOICES.includes(clean)) throw new Error('Unsupported voice');
+        if (key === 'ASSISTANT_MODE' && clean && clean !== 'commands') throw new Error('Invalid assistant mode');
         if (key === 'OLLAMA_THINK' && clean && clean !== 'on') throw new Error('Invalid thinking mode');
         if (key === 'GENERIC_APIS') parseApis(clean);
         if (key === 'GENERIC_SECRETS') parseSecrets(value);
         next[key] = isSecret(key) ? value : clean;
       }
-      writeSealed(file, vault, next);
-      saved = next;
+      write(next);
+    },
+
+    /** API propias para la web: sin tokens, solo si hay uno guardado. */
+    apis() {
+      const keys = tokens();
+      return parseApis(values().GENERIC_APIS).map(({ name, description, url, method, body, auth, user, authHeader }) => ({
+        name, description, url, method, auth, user, authHeader,
+        body: body === undefined ? '' : JSON.stringify(body),
+        hasToken: Object.hasOwn(keys, name) && keys[name].origin === originOf(url),
+      }));
+    },
+    saveApi(input) {
+      const text = (key) => String(input?.[key] ?? '').trim();
+      const list = apiList(), keys = { ...tokens() };
+      const original = text('original'), name = slug(input?.name);
+      const index = list.findIndex((a) => a.name === original);
+      if (original && index < 0) throw new Error('That API no longer exists');
+      if (list.some((a, i) => a.name === name && i !== index)) throw new Error('There is already an API with that name');
+
+      const auth = text('auth') || 'none';
+      const entry = {
+        ...list[index], // conserva cabeceras y "confirm" puestos a mano
+        name, description: text('description'), url: text('url'), method: text('method') || 'GET', auth,
+        user: auth === 'basic' ? text('user') : '', authHeader: auth === 'header' ? text('authHeader') : '',
+        body: text('body') ? JSON.parse(text('body')) : undefined,
+      };
+      if (index < 0) list.push(entry);
+      else list[index] = entry;
+      parseApis(JSON.stringify(list));
+
+      const previous = Object.hasOwn(keys, original) ? keys[original] : undefined;
+      delete keys[original];
+      delete keys[name];
+      if (auth !== 'none') {
+        const origin = originOf(entry.url);
+        const token = text('token') || (previous?.origin === origin ? previous.token : '');
+        if (!token) throw new Error(previous ? 'The server changed: enter the token again' : 'Enter the token or password');
+        keys[name] = { token, origin };
+      }
+      writeApis(list, keys);
+    },
+    deleteApi(name) {
+      const keys = { ...tokens() };
+      delete keys[name];
+      writeApis(apiList().filter((a) => a.name !== name), keys);
     },
   };
 }
