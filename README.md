@@ -1,291 +1,388 @@
-# Asistente personal (un solo contenedor)
+<div align="center">
 
-Asistente en español, autoalojado, por web y por voz (Echo Dot 5 con TECHO5). El modelo corre en tu Ollama; la transcripción (Whisper) y la voz (Piper), dentro del contenedor.
+# Artemis Assistant
 
-## Qué hace
-Cada función se activa al rellenar sus ajustes en la web.
+**Your Echo, without Alexa.**
 
-| Servicio | Funciones | Ajustes |
+An open-source, self-hosted voice assistant for the Echo Dot 5th generation running [TECHO5](https://github.com/HuskerMinion/techo5) instead of Fire OS.
+One Docker container, **English, Spanish and Catalan**, no GPU and no AI model required.
+
+[![Docker image](https://github.com/AlbertAmat/artemis-assistant/actions/workflows/docker.yml/badge.svg)](https://github.com/AlbertAmat/artemis-assistant/actions/workflows/docker.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![Node 20+](https://img.shields.io/badge/node-20%2B-339933)
+[![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
+
+[Quick start](#quick-start) · [What you can say](#what-you-can-say) · [Integrations](#integrations) · [Set up the Echo](#set-up-the-echo) · [Roadmap](#roadmap) · [Contributing](CONTRIBUTING.md)
+
+</div>
+
+![Chat](docs/chat.png)
+
+> **Project status: early.** The test suite passes and the container starts and understands commands in all three languages, but it has **not yet been tried with a real Echo** or against the real services. Expect rough edges, and please [report them](https://github.com/AlbertAmat/artemis-assistant/issues).
+
+## Why
+
+- **Your voice stays home.** Speech recognition (Whisper) and speech synthesis (Piper) run inside the container.
+- **AI is optional.** Use fixed commands (instant, runs on modest hardware) or a local model through [Ollama](https://ollama.com).
+- **It controls your stuff,** not someone's cloud: Home Assistant, Plex, Jellyfin, Nextcloud, your own HTTP APIs and more.
+- **Dangerous actions are confirmed by code,** never by the model.
+
+```mermaid
+flowchart LR
+  echo[Echo Dot with TECHO5] <-->|ESPHome API| app
+  subgraph app[One container on your server]
+    stt[Whisper] --> brain[Fixed commands or Ollama] --> tts[Piper]
+  end
+  brain <--> services[Your services]
+  browser[Web UI] <--> app
+```
+
+You do not need an Echo to try it: the web chat does everything by text.
+
+## Quick start
+
+You need Docker on a 64-bit x86 machine.
+
+```bash
+# A master key that encrypts everything the assistant stores. Keep a copy.
+mkdir -p ~/assistant-secret
+openssl rand -hex 32 > ~/assistant-secret/master.key
+sudo chown 1000:1000 ~/assistant-secret/master.key
+sudo chmod 400 ~/assistant-secret/master.key
+
+docker run -d --name assistant --restart unless-stopped \
+  -p 8787:8787 \
+  -v assistant-data:/data \
+  -v ~/assistant-secret/master.key:/run/master.key:ro \
+  -e MASTER_KEY_FILE=/run/master.key \
+  --read-only --tmpfs /tmp \
+  --cap-drop ALL --security-opt no-new-privileges \
+  ghcr.io/albertamat/artemis-assistant:latest
+
+docker logs assistant     # first access code, to create your user
+```
+
+Open `http://SERVER_IP:8787`, create your user and configure everything from the web. The first start downloads the voice models, so give it a few minutes. The container uses about 500 MB of RAM while idle.
+
+On Unraid, put the key under `/mnt/user/appdata/`.
+
+**Update:** `docker pull ghcr.io/albertamat/artemis-assistant:latest`, then `docker rm -f assistant` and run the command above again. Your data stays in the volume.
+
+**Build it yourself:** `docker build -t assistant .`
+
+> While the repository is private, the image is too: sign in first with `docker login ghcr.io` and a [classic token](https://github.com/settings/tokens) with `read:packages`.
+
+## Choose how it understands you
+
+Set it in **Integrations → Assistant → Mode**.
+
+| | Fixed commands | AI (Ollama) |
 |---|---|---|
-| Nextcloud | crear y listar eventos, buscar ficheros y contactos, llamar a un contacto | `NEXTCLOUD_*` |
-| Jellyfin | actualizar la biblioteca (también al terminar una descarga) | `JELLYFIN_*` |
-| Plex | actualizar bibliotecas, buscar, qué se está viendo | `PLEX_URL`, `PLEX_TOKEN` |
-| Sonarr y Radarr | próximos estrenos y cola (solo lectura) | `SONARR_*`, `RADARR_*` |
-| Uptime Kuma | estado de los monitores y aviso de caída y recuperación | `UPTIMEKUMA_URL`, `UPTIMEKUMA_API_KEY` |
-| Home Assistant | consultar estados; encender y apagar luces, enchufes, ventiladores y escenas | `HOMEASSISTANT_URL`, `HOMEASSISTANT_TOKEN` |
-| Cualquier API HTTP | lo que definas (ver abajo) | `GENERIC_APIS`, `GENERIC_SECRETS` |
-| qBittorrent | buscar y descargar, con aviso al terminar | `QBIT_*` |
-| Correo | leer sin leer y enviar | `MAIL_*` |
-| Unraid, SAI (apcupsd), copias | estado del servidor, batería y última copia | `UNRAID_*`, `UPS_ADDRESS`, `HEARTBEAT_TOKEN` |
-| Noticias | titulares de tus fuentes RSS/Atom | `NEWS_FEEDS` |
-| Vaultisse | estado, estadísticas y aviso de caída | `VAULTISSE_*` |
-| ntfy | avisos y botones de confirmación en el móvil | `NTFY_*`, `PUBLIC_URL` |
+| Needs | nothing else | an Ollama server and a model |
+| Speed | instant | depends on your hardware; slow without a GPU |
+| Understands | the phrasings it knows | free-form requests |
+| Writing emails | no | yes |
 
-Además: recordatorios y temporizadores, y resumen del día (agenda, correo y noticias).
+For AI mode, run Ollama wherever you like (`ollama pull qwen3:8b`, or `qwen3:4b` without a GPU) and set its URL on the web. Thinking mode is off by default so it answers sooner.
 
-## API propias
-En **Integrations → Custom APIs → Add API** puedes añadir las que quieras, una por servicio:
+Then pick your language and voice in **Voice → Language and voice**.
 
-- **Name** y **Description**: la descripción le dice al asistente cuándo usarla.
-- **URL**: la ruta completa. `{{algo}}` es un parámetro que se rellena en cada petición (nunca en el nombre del servidor).
-- **Method**: `GET` se ejecuta directamente; `POST`, `PUT` y `PATCH` piden confirmación; `DELETE` solo se confirma en el móvil.
-- **Authentication**: ninguna, *Bearer token*, usuario y contraseña, o una clave en una cabecera (p. ej. `X-Api-Key`).
+## What you can say
 
-El token se guarda cifrado, no vuelve al navegador y solo se envía al servidor para el que se guardó: si cambias de servidor hay que escribirlo otra vez. No se siguen redirecciones.
+Fixed commands work in all three languages; answers come in the one you selected. Politeness and filler words are ignored. Say "help", "ayuda" or "ajuda" to hear the commands for whatever you have set up.
 
-Con órdenes fijas se llaman con "ejecuta <nombre> <parámetros>".
+| | English | Castellano | Català |
+|---|---|---|---|
+| Lights | turn on the living room light | enciende la luz del salón | encén el llum del menjador |
+| Everything | turn off all the lights | apaga todas las luces | apaga tots els llums |
+| Last device | turn it off | apágala | apaga'l |
+| Sensors | what is the temperature in the bedroom | qué temperatura hace en el salón | quina temperatura fa al menjador |
+| Timers | set a timer for 10 minutes | pon 10 minutos | temporitzador de 10 minuts |
+| Alarms | wake me up at half past seven | despiértame a las siete y media | desperta'm a dos quarts de vuit |
+| Reminders | remind me to call mum tomorrow at 6 pm | recuérdame sacar la basura en media hora | recorda'm treure les escombraries d'aquí a 2 hores |
+| Calendar | what do I have tomorrow | apunta dentista el viernes a las 10 | què tinc demà |
+| Mail and news | do I have new mail | léeme las noticias | tinc correu nou |
+| Media | who is watching Plex | actualiza Plex | busca Dune al Plex |
+| Downloads | download Big Buck Bunny | descarga el segundo | com van les descàrregues |
+| Server | is everything ok | cómo está el servidor | va tot bé |
+| Calls | call Ana | llama a Ana con mi móvil | truca a la mare |
+| Briefing | good morning | resumen del día | bon dia |
 
-## Seguridad
-- Home Assistant no toca cerraduras, alarmas, puertas ni persianas. Los enchufes sí, sin confirmación: revisa qué hay conectado.
-- Descargar y llamar exigen confirmación, comprobada en código y no por el modelo. Enviar un correo solo se confirma en el móvil (necesita ntfy y `PUBLIC_URL`).
-- La confirmación es de un solo uso y caduca a los 2 minutos.
-- Tras leer correo, noticias, ficheros, el resumen del día o respuestas de Plex, Sonarr, Radarr, Uptime Kuma, Home Assistant o la API genérica, el modelo no puede usar más herramientas en esa petición.
-- Un único usuario, contraseña de 12 caracteres o más, sesiones de 12 h y bloqueo de 15 min tras 5 fallos.
+- If several devices match, it asks which one; answer with just "the ceiling one".
+- You can chain orders: "turn on the light and refresh Plex".
+- It does not reason: an unexpected phrasing is not understood. Everything said is listed under **Activity**, which is where to look when adding commands.
 
-## Requisitos
-Docker y un Ollama accesible (no hace falta en el modo de órdenes fijas). Para desarrollo, Node 20 o superior.
+## Integrations
 
-## Instalar
-GitHub construye la imagen en cada cambio de `main` y la publica en `ghcr.io/albertamat/artemis-assistant`. El repositorio es privado, así que hay que iniciar sesión una vez con un [token clásico](https://github.com/settings/tokens) con permiso `read:packages` (pégalo cuando pida la contraseña):
+Each one is enabled by filling in its settings.
 
-    docker login ghcr.io -u AlbertAmat
-    docker pull ghcr.io/albertamat/artemis-assistant:latest
-    docker tag ghcr.io/albertamat/artemis-assistant:latest asistente
+![Integrations](docs/integrations.png)
 
-(O constrúyela tú en la carpeta del proyecto con `docker build -t asistente .`)
-
-    mkdir -p /mnt/user/appdata/asistente-secreto
-    openssl rand -hex 32 > /mnt/user/appdata/asistente-secreto/master.key
-    chown 1000:1000 /mnt/user/appdata/asistente-secreto/master.key
-    chmod 400 /mnt/user/appdata/asistente-secreto/master.key
-
-    docker run -d --name asistente --restart unless-stopped \
-      -p 8787:8787 \
-      -v asistente-datos:/data \
-      -v /mnt/user/appdata/asistente-secreto/master.key:/run/master.key:ro \
-      -e MASTER_KEY_FILE=/run/master.key \
-      --read-only --tmpfs /tmp \
-      --cap-drop ALL --security-opt no-new-privileges \
-      asistente
-
-    docker logs asistente     # código para crear tu usuario
-
-Entra en `http://IP:8787`. Todo se configura ahí. El primer arranque descarga los modelos de voz.
-Para cambiar el puerto, cambia `-p 9000:8787` y vuelve a crear el contenedor.
-Para actualizar, repite `pull` y `tag`, borra el contenedor (`docker rm -f asistente`) y vuelve a ejecutar `docker run`: los datos siguen en el volumen.
-
-## Cifrado
-Configuración, usuario, estado y registro van cifrados con AES-256-GCM.
-**Guarda una copia de `master.key`**: sin ella no se recupera nada. No la incluyas en la misma copia que los datos.
-Quien tenga a la vez los datos y la clave (p. ej. root en el servidor) puede descifrarlos.
-
-## Red
-La web va por HTTP: usa LAN de confianza o ponla tras HTTPS (p. ej. `tailscale serve`). No la abras a internet.
-
-## Sin IA: órdenes fijas
-En **Integrations → Assistant → Mode** elige *Fixed commands (no AI)*. No hace falta Ollama: cada frase conocida llama directamente a la función y responde al momento. La voz (Whisper y Piper) sigue igual.
-
-Se puede hablar con naturalidad: "oye, ¿puedes apagar la luz del salón, por favor?" vale igual que "apaga la luz del salón". Di **"ayuda"** para oír las órdenes de lo que tengas configurado.
-
-| Para | Ejemplos |
+| Service | What it does |
 |---|---|
-| Luces y enchufes | "enciende la luz del salón", "pon la luz de la cocina", "apaga todas las luces", "apágala", "activa la escena cine" |
-| Sensores | "qué temperatura hace en el salón", "está encendida la estufa", "cómo está la puerta" |
-| Temporizadores y alarmas | "pon 10 minutos", "temporizador de una hora y media", "despiértame a las siete y media", "cuánto queda", "cancela los avisos" |
-| Recordatorios | "recuérdame sacar la basura en media hora", "recuérdame llamar a mamá mañana a las 6 de la tarde" |
-| Agenda | "qué tengo mañana", "qué tengo esta semana", "apunta dentista el viernes a las 10 y media" |
-| Correo y noticias | "¿tengo correo nuevo?", "léeme las noticias", "resumen del día" |
-| Multimedia | "actualiza Plex", "tenemos la peli Alien", "quién está viendo Plex", "qué se estrena esta semana", "cómo van las descargas" |
-| Descargas | "quiero descargar Big Buck Bunny", "descarga el segundo", "confirmo descarga" |
-| Servidor | "¿va todo bien?", "cómo está el servidor", "cuánto espacio queda", "cómo está el SAI", "cuándo fue la última copia" |
-| Contactos | "cuál es el teléfono de Ana", "llama a Ana con mi móvil" |
-| API propias | "ejecuta impresora", o solo "impresora" |
-| Charla | "hola", "qué hora es", "qué día es", "repite", "gracias" |
+| Home Assistant | read states; switch lights, plugs, fans and scenes |
+| Nextcloud | calendar events, search files and contacts, call a contact |
+| Plex | refresh libraries, search, see what is playing |
+| Jellyfin | refresh the library (also when a download finishes) |
+| Sonarr and Radarr | upcoming releases and queue (read only) |
+| qBittorrent | search and download, with a notice when finished |
+| Uptime Kuma | monitor status, and alerts when something goes down or recovers |
+| Mail (IMAP/SMTP) | read unread mail; send mail (AI mode) |
+| Unraid, UPS (apcupsd), backups | server status, battery, last backup |
+| RSS/Atom | headlines from your feeds |
+| Vaultisse | health check, stats and outage alert |
+| ntfy | notifications and confirmation buttons on your phone |
+| Any HTTP API | see below |
 
-Además:
-- Si hay varios dispositivos, pregunta cuál y basta con responder "la del techo".
-- Se pueden encadenar: "enciende la luz y actualiza Plex".
+Reminders, timers and a daily briefing are built in.
 
-Limitaciones:
-- No razona: una forma de decirlo que no esté prevista no la entiende. Lo que falle queda en **Activity**, y de ahí se pueden añadir órdenes en `src/commands.js`.
-- Entiende castellano y algunas formas en catalán e inglés, pero **responde en castellano**.
-- No permite redactar correos.
-- Las confirmaciones funcionan igual que con IA.
+### Your own APIs
 
-## Ollama
-Fuera del contenedor: `ollama pull qwen3:8b` y pon su URL en la web.
+In **Integrations → Custom APIs → Add API**, add as many as you want:
 
-El modo pensamiento va **desactivado** para responder antes. Se activa en **Integrations → Ollama → Thinking mode**. Sin GPU, prueba un modelo más pequeño (`qwen3:4b`).
+- **Name** and **description** (in AI mode the description tells the model when to use it).
+- **URL**. `{{something}}` is a parameter filled in on each request, never in the host name.
+- **Method**. `GET` runs directly; `POST`, `PUT` and `PATCH` ask for confirmation; `DELETE` can only be confirmed on your phone.
+- **Authentication**: none, bearer token, user and password, or a key in a header such as `X-Api-Key`.
 
-## Configurar el Echo (Echo Dot 5 con TECHO5, sin Fire OS)
+Tokens are stored encrypted, are never sent back to the browser and only travel to the server they were saved for. Redirects are not followed. In fixed-command mode, say "run <name>" ("ejecuta", "executa").
 
-> **Aviso:** puede dejar el Echo inservible. Los pasos están contrastados con el código de TECHO5 (30/12/2026, versión `dot-v1.0.120`), pero **no probados con un Echo real** junto a este asistente. TECHO5 es software de terceros que no he auditado entero. Seguirá habiendo código de Amazon de bajo nivel (arranque).
+### Notes on some services
 
-El asistente se conecta directamente al Echo y le pone **su propia clave de cifrado**, así que el Echo tiene que llegar **sin clave**. Por eso se instala con `--for-someone-else`.
+- **Mail:** Proton Mail works through Proton Mail Bridge (paid plan). `MAIL_SELF_SIGNED=true` skips certificate verification.
+- **Unraid:** use a read-only API key.
+- **Backups:** call this at the end of your backup script:
+  `curl -fsS -X POST -H "Authorization: Bearer HEARTBEAT_TOKEN" http://SERVER_IP:8787/heartbeat/borg`
+- **Vaultisse:** the stats URL must return JSON, for example `{"users": 12}`.
 
-### 1. Qué necesitas
-- Echo Dot 5 y su cargador (lo alimenta durante todo el proceso). Mira el modelo: **sin reloj** C2N6L4 (`cannoli`) o **con reloj** C4E8S3 (`cheesecake`, mucho menos probado).
-- Un PC con Linux (p. ej. Ubuntu) y un cable USB de datos, conectado directo al PC, sin hubs.
-- Tres cables soldados o un adaptador de pines a las pistas USB bajo la goma de la base: **D+, D- y GND**. El de 5 V se deja sin conectar y tapado. [Qué pista es cada una](https://github.com/Gamer92000/firebreak/blob/main/docs/cannoli.md#connect-usb). Con `FLEX SIDE` arriba, en la matriz 3×3: **GND** el centro, **D-** justo debajo y **D+** abajo a la izquierda. **Tapa la pista a la derecha del centro**: en el modelo con reloj lleva 12 V. Suelda con el Echo desenchufado.
-- El asistente ya instalado y funcionando.
+## Set up the Echo
 
-**No conectes el Echo al Wi-Fi antes de instalar:** Amazon podría actualizarlo. No desenchufes nada mientras se esté escribiendo.
+Echo Dot 5th generation with TECHO5, no Fire OS.
 
-### 2. Preparar el PC
-    sudo apt install git python3 curl adb fastboot libusb-1.0-0
-    curl -LsSf https://astral.sh/uv/install.sh | sh
-    . "$HOME/.local/bin/env"
+> **Warning: this can brick your Echo.** The steps were checked against TECHO5's code (30 December 2026, version `dot-v1.0.120`) but **not tried on a real Echo** with this assistant. TECHO5 is third-party software that has not been fully audited here. Some low-level Amazon boot code remains. Follow them at your own risk.
 
-    git clone https://github.com/Gamer92000/firebreak
-    git clone https://github.com/HuskerMinion/techo5
-    git clone https://github.com/HuskerMinion/techo5-dot
+The assistant connects straight to the Echo and gives it **its own encryption key**, so the Echo must arrive **without one**. That is why it is installed with `--for-someone-else`.
 
-    sudo groupadd -f plugdev
-    sudo install -m 644 firebreak/contrib/73-cannoli.rules firebreak/contrib/73-cheesecake.rules /etc/udev/rules.d/
-    echo 'SUBSYSTEM=="tty", ATTRS{idVendor}=="1d6b", ATTRS{idProduct}=="0104", MODE="0660", GROUP="dialout", TAG+="uaccess", ENV{ID_MM_DEVICE_IGNORE}="1"' | sudo tee /etc/udev/rules.d/72-techo5.rules
-    sudo udevadm control --reload-rules && sudo udevadm trigger
-    sudo usermod -aG plugdev,dialout "$USER"
+### 1. What you need
 
-Cierra la sesión y vuelve a entrar. Descarga `techo5-cannoli-rootfs-<versión>.tar.gz` de la [última versión](https://github.com/HuskerMinion/techo5-dot/releases/latest) en la carpeta que contiene los tres proyectos (el mismo fichero para los dos modelos).
+- An Echo Dot 5 and its charger (it powers the whole process). Check the model: **without clock** C2N6L4 (`cannoli`) or **with clock** C4E8S3 (`cheesecake`, far less tested).
+- A Linux PC (for example Ubuntu) and a USB data cable, plugged straight into the PC, no hubs.
+- Three soldered wires or a pogo-pin adapter on the USB pads under the rubber base: **D+, D- and GND**. Leave 5 V unconnected and covered. [Which pad is which](https://github.com/Gamer92000/firebreak/blob/main/docs/cannoli.md#connect-usb). With `FLEX SIDE` up, in the 3×3 grid: **GND** is the centre, **D-** right below it and **D+** bottom left. **Cover the pad right of the centre**: on the clock model it carries 12 V. Solder with the Echo unplugged.
+- The assistant already installed and running.
 
-### 3. Desbloquear
-    cd firebreak
-    uv run firebreak unlock --device cannoli       # con reloj: --device cheesecake
+**Do not connect the Echo to Wi-Fi before installing:** Amazon could update it. Do not unplug anything while it is being written.
 
-Sigue lo que pida. Comprueba después:
+### 2. Prepare the PC
 
-    adb devices
-    export DOT_SERIAL=$(adb get-serialno)
-    adb shell getprop ro.build.lab126.build        # tiene que ser 8349 u 8888
+```bash
+sudo apt install git python3 curl adb fastboot libusb-1.0-0
+curl -LsSf https://astral.sh/uv/install.sh | sh
+. "$HOME/.local/bin/env"
 
-- Sin reloj, con un Fire OS antiguo, ofrece actualizar a 8349. **Es irreversible** y hace falta.
-- Con reloj, si no es 8349 ni 8888, sigue [la guía de firebreak](https://github.com/Gamer92000/firebreak/blob/main/docs/cheesecake.md#restore-stock) antes de continuar.
+git clone https://github.com/Gamer92000/firebreak
+git clone https://github.com/HuskerMinion/techo5
+git clone https://github.com/HuskerMinion/techo5-dot
 
-### 4. Instalar TECHO5
-    cd ../techo5-dot
-    python3 ../techo5/tools/fetch-inputs.py --device dot --dot . --out inputs
+sudo groupadd -f plugdev
+sudo install -m 644 firebreak/contrib/73-cannoli.rules firebreak/contrib/73-cheesecake.rules /etc/udev/rules.d/
+echo 'SUBSYSTEM=="tty", ATTRS{idVendor}=="1d6b", ATTRS{idProduct}=="0104", MODE="0660", GROUP="dialout", TAG+="uaccess", ENV{ID_MM_DEVICE_IGNORE}="1"' | sudo tee /etc/udev/rules.d/72-techo5.rules
+sudo udevadm control --reload-rules && sudo udevadm trigger
+sudo usermod -aG plugdev,dialout "$USER"
+```
 
-    # ensayo: no escribe nada en el Echo
-    python3 tools/install-cannoli.py --serial $DOT_SERIAL --rootfs ../techo5-cannoli-rootfs-<versión>.tar.gz --for-someone-else --dry-run
+Log out and back in. Download `techo5-cannoli-rootfs-<version>.tar.gz` from the [latest release](https://github.com/HuskerMinion/techo5-dot/releases/latest) into the folder that holds the three projects (same file for both models).
 
-En el ensayo busca la línea `cannoli_hwfixup.ko:`, que debe decir que coincide con el kernel. Si todo va bien, la misma orden sin `--dry-run`:
+### 3. Unlock
 
-    python3 tools/install-cannoli.py --serial $DOT_SERIAL --rootfs ../techo5-cannoli-rootfs-<versión>.tar.gz --for-someone-else
+```bash
+cd firebreak
+uv run firebreak unlock --device cannoli       # with clock: --device cheesecake
+```
 
-Al final: desenchufa la corriente, mantén **Subir volumen**, enchufa y sigue pulsando unos 10 segundos. Es normal que diga `address none yet`. Guarda la carpeta `backups/`.
+Do what it asks, then check:
 
-### 5. Arrancar siempre en TECHO5
-Hasta aquí, sin pulsar nada arranca Fire OS. Desenchufa y vuelve a enchufar **sin pulsar nada**.
+```bash
+adb devices
+export DOT_SERIAL=$(adb get-serialno)
+adb shell getprop ro.build.lab126.build        # must be 8349 or 8888
+```
 
-Solo sin reloj, prueba antes (no escribe nada). Ejecútalo dos veces, enchufando una sin botón y otra con Subir volumen:
+- Without clock, on an old Fire OS, it offers to upgrade to 8349. **This cannot be undone** and is required.
+- With clock, if it is neither 8349 nor 8888, follow [the firebreak guide](https://github.com/Gamer92000/firebreak/blob/main/docs/cheesecake.md#restore-stock) first.
 
-    python3 tools/cannoli-boot-default.py --serial $DOT_SERIAL probe
+### 4. Install TECHO5
 
-Debe decir `would boot TECHO5` sin botón y `would boot Fire OS` con Subir volumen. Si no, para aquí. Si coincide, arranca Fire OS (sin botón) y ejecuta, en los dos modelos:
+```bash
+cd ../techo5-dot
+python3 ../techo5/tools/fetch-inputs.py --device dot --dot . --out inputs
 
-    python3 tools/cannoli-boot-default.py --serial $DOT_SERIAL techo5 --reboot
+# dry run: writes nothing to the Echo
+python3 tools/install-cannoli.py --serial $DOT_SERIAL --rootfs ../techo5-cannoli-rootfs-<version>.tar.gz --for-someone-else --dry-run
+```
 
-Pide escribir `WRITE`. No desenchufes mientras escribe.
+In the dry run, look for the `cannoli_hwfixup.ko:` line: it must say it matches the kernel. If all is well, run the same command without `--dry-run`:
 
-Guía original: [install-cannoli.md](https://github.com/HuskerMinion/techo5-dot/blob/main/docs/install-cannoli.md). No sigas su paso de Home Assistant.
+```bash
+python3 tools/install-cannoli.py --serial $DOT_SERIAL --rootfs ../techo5-cannoli-rootfs-<version>.tar.gz --for-someone-else
+```
 
-¿Ya tenías TECHO5 instalado con clave? Mantén pulsados **acción + bajar volumen 10 segundos** ("Reset for someone else"). Borra la clave, el Wi-Fi, el nombre, los ajustes y la cuenta SIP, y no se puede deshacer.
+When it finishes: unplug the power, hold **volume up**, plug in and keep holding for about 10 seconds. `address none yet` is normal. Keep the `backups/` folder.
 
-### 6. Conectarlo al Wi-Fi
-1. Enciéndelo. El anillo respira en naranja.
-2. A los 45 segundos parpadea en turquesa: pulsa cualquier botón.
-3. Abre [improv-wifi.com](https://www.improv-wifi.com) con Chrome en un equipo con Bluetooth, elige el Echo y envíale tu red.
-4. Mira su IP en el router y resérvala para que no cambie.
+### 5. Always boot TECHO5
 
-No lo añadas a Home Assistant: le pondría otra clave. Haz el paso 7 enseguida: mientras no tenga clave, el primero de tu red que se conecte puede ponérsela. El anillo naranja se apaga cuando el asistente se conecta.
+So far, booting with no button pressed starts Fire OS. Unplug and plug again **pressing nothing**.
 
-### 7. Enlazarlo con el asistente
-En la web:
+Only without clock, test first (writes nothing). Run it twice, once after booting with no button and once with volume up:
 
-| Dónde | Campo | Valor |
+```bash
+python3 tools/cannoli-boot-default.py --serial $DOT_SERIAL probe
+```
+
+It must say `would boot TECHO5` with no button and `would boot Fire OS` with volume up. Otherwise stop here. If it matches, boot Fire OS (no button) and run, on both models:
+
+```bash
+python3 tools/cannoli-boot-default.py --serial $DOT_SERIAL techo5 --reboot
+```
+
+It asks you to type `WRITE`. Do not unplug while it writes.
+
+Original guide: [install-cannoli.md](https://github.com/HuskerMinion/techo5-dot/blob/main/docs/install-cannoli.md). Skip its Home Assistant step.
+
+**Already had TECHO5 with a key?** Hold **action + volume down for 10 seconds** ("Reset for someone else"). It erases the key, Wi-Fi, name, settings and SIP account, and cannot be undone.
+
+### 6. Connect it to Wi-Fi
+
+1. Turn it on. The ring breathes orange.
+2. After 45 seconds it blinks teal: press any button.
+3. Open [improv-wifi.com](https://www.improv-wifi.com) with Chrome on a computer with Bluetooth, pick the Echo and send it your network.
+4. Find its IP on your router and reserve it.
+
+Do not add it to Home Assistant: that would give it another key. Do step 7 right away: while it has no key, the first device on your network to connect can set one. The orange ring goes out when the assistant connects.
+
+### 7. Link it to the assistant
+
+| Where | Field | Value |
 |---|---|---|
-| Integrations → Assistant | Public URL | `http://IP_SERVIDOR:8787` (el Echo descarga de ahí el audio) |
-| Voice → Echo | Address | `IP_ECHO:6053` |
+| Integrations → Assistant | Public URL | `http://SERVER_IP:8787` (the Echo downloads the audio from it) |
+| Voice → Echo | Address | `ECHO_IP:6053` |
 | Voice → Echo | Wake word | Okay Nabu, Hey Jarvis, Computer… |
-| Voice → Language and voice | Language | Spanish, Catalan o English |
-| Voice → Language and voice | Voice | una voz del idioma elegido |
+| Voice → Language and voice | Language and voice | the ones you want |
 
-Pulsa **Save changes** y vuelve a entrar en **Voice**: debe poner **Connected** y la lista de palabras de activación. El servidor tiene que llegar al puerto 6053 del Echo, y el Echo al 8787 del servidor.
+Press **Save changes** and reopen **Voice**: it must say **Connected** and list the wake words. The server must reach port 6053 on the Echo, and the Echo port 8787 on the server.
 
-El idioma cambia lo que entiende Whisper, la voz y el idioma en que responde el modelo. Los mensajes fijos (confirmaciones y avisos) siguen en español. Para confirmar por voz valen "confirmo" o "confirm", y "cancela", "cancel·la" o "cancel". La voz solo se puede cambiar así con los motores del propio contenedor; una voz nueva se descarga la primera vez.
+### 8. Try it
 
-### 8. Probar
-Di "Okay Nabu, ¿qué hora es?". Lo que diga y responda aparece en **Activity**.
+Say "Okay Nabu, what time is it?". What it heard and answered shows up under **Activity**.
 
-- Si respondes a una pregunta o confirmación, no hace falta repetir la palabra.
-- No elijas la palabra "Alexa (Amazon's engine)".
-- El audio va por HTTP en la red local, en URLs aleatorias que caducan a los 5 minutos.
+- To answer a question or confirmation you do not need the wake word again.
+- Do not pick the wake word "Alexa (Amazon's engine)".
 
-### Si no conecta
-- **Offline con error de clave:** el Echo ya tiene otra. Haz el reset del paso 5 y repite desde el 6.
-- **Has cambiado `master.key` o borrado `/data`:** el asistente ha perdido la clave del Echo. Haz lo mismo.
-- **Conecta pero no habla:** revisa Public URL y que el Echo llegue a esa dirección.
+### If it does not connect
 
-### Borrar Fire OS (opcional)
-Cuando todo funcione, puedes seguir el apartado **TECHO5 only** de [cannoli-details.md](https://github.com/HuskerMinion/techo5-dot/blob/main/docs/cannoli-details.md). No hay botón para volver.
+- **Offline with a key error:** the Echo already has another key. Reset it (step 5) and repeat from step 6.
+- **You changed `master.key` or deleted `/data`:** the assistant lost the Echo's key. Do the same.
+- **It connects but does not speak:** check the Public URL and that the Echo can reach it.
 
-## Llamadas (SIP)
-El Echo llama él mismo con una cuenta SIP (un proveedor VoIP, normalmente de pago, o tu propia centralita). Ver [phone.md](https://github.com/HuskerMinion/techo5/blob/main/docs/phone.md) de TECHO5.
-1. En **Voice → SIP calls** rellena Server, Username, Password y, si hace falta, Transport (`tls` por defecto, `tcp` o `udp`). Guarda.
-2. Pulsa **Send SIP account to Echo**. Para cerrar sesión, deja Username vacío, guarda y vuelve a enviar.
-3. "Okay Nabu, llama a Mamá" → "confirmo". El número sale de los contactos de Nextcloud; a los de España se les quita el +34.
-La pulsación corta de acción contesta y cuelga. **No sirve para emergencias.**
+### Removing Fire OS (optional)
 
-Con dos móviles (ver abajo), en **Voice → SIP calls → Which phone to call with** puedes elegir *Ask*: si no dices con cuál, pregunta "¿con tu móvil o con el del servidor?"; responde "el mío" o "el del servidor" y después "confirmo".
+Once everything works you can follow **TECHO5 only** in [cannoli-details.md](https://github.com/HuskerMinion/techo5-dot/blob/main/docs/cannoli-details.md). There is no way back.
 
-### Llamar con tu móvil o con uno conectado al servidor (borrador, sin probar)
-En vez de un proveedor: Asterisk (aparte de este contenedor) con `chan_mobile` y un adaptador Bluetooth; los móviles se emparejan con él y el Echo es una extensión SIP suya (`SIP_TRANSPORT=udp` y "Phone without encryption" en el Echo).
-El asistente marca `*1número` si dices "con mi móvil", `*2número` si dices "con el del servidor", y el número solo si no dices nada. En `extensions.conf` (`mio` y `servidor` son los nombres en `chan_mobile.conf`):
+## Phone calls (optional)
 
-    [echo]
-    exten => _*1X.,1,Dial(Mobile/mio/${EXTEN:2},45)
-    exten => _*2X.,1,Dial(Mobile/servidor/${EXTEN:2},45)
-    exten => _X.,1,Dial(Mobile/mio/${EXTEN},45)
-     same => n,GotoIf($["${DIALSTATUS}" = "CHANUNAVAIL"]?srv)
-     same => n,Hangup()
-     same => n(srv),Dial(Mobile/servidor/${EXTEN},45)
+The Echo places calls itself with a SIP account: a VoIP provider (usually paid) or your own PBX. See TECHO5's [phone.md](https://github.com/HuskerMinion/techo5/blob/main/docs/phone.md). **Not suitable for emergencies.**
 
-Unraid no suele traer soporte Bluetooth: cuenta con una VM Linux con el adaptador USB o una Raspberry Pi. Con `udp` la llamada va sin cifrar.
+1. Fill in **Voice → SIP calls** (transport `tls` by default, or `tcp`, `udp`) and save.
+2. Press **Send SIP account to Echo**. To sign out, clear the username, save and send again.
+3. "Call Mum", then "confirm". Numbers come from your Nextcloud contacts. The Spanish `+34` prefix is removed.
 
-## Botones
-| Gesto (mantener 1 s) | En reposo | Con algo pendiente |
+A short press of the action button answers and hangs up.
+
+### Through your own mobile phone (draft, untested)
+
+Instead of a provider, run Asterisk (separately) with `chan_mobile` and a Bluetooth adapter; the phones pair with it and the Echo is one of its SIP extensions (`udp` transport and "Phone without encryption" on the Echo, so calls are unencrypted). A phone connected by USB cannot pass call audio.
+
+The assistant dials `*1number` for "with my phone", `*2number` for "with the server phone", and the bare number otherwise. In `extensions.conf` (`mine` and `server` are the names in `chan_mobile.conf`):
+
+```
+[echo]
+exten => _*1X.,1,Dial(Mobile/mine/${EXTEN:2},45)
+exten => _*2X.,1,Dial(Mobile/server/${EXTEN:2},45)
+exten => _X.,1,Dial(Mobile/mine/${EXTEN},45)
+ same => n,GotoIf($["${DIALSTATUS}" = "CHANUNAVAIL"]?srv)
+ same => n,Hangup()
+ same => n(srv),Dial(Mobile/server/${EXTEN},45)
+```
+
+With two phones you can set **Voice → SIP calls → Which phone to call with** to *Ask*.
+
+## Buttons
+
+| Gesture (hold 1 s) | Idle | Something pending |
 |---|---|---|
-| Acción | `BUTTON_ACTION_HOLD` (resumen del día) | cancelar |
-| Subir volumen | `BUTTON_VOL_UP_HOLD` | confirmar |
-| Bajar volumen | `BUTTON_VOL_DOWN_HOLD` | cancelar |
+| Action | a phrase (default "daily briefing") | cancel |
+| Volume up | a phrase of your choice | confirm |
+| Volume down | a phrase of your choice | cancel |
 
-En reposo escribe cualquier frase ("actualiza jellyfin"). La pulsación corta de acción habla o contesta/cuelga llamadas. Mantener subir/bajar volumen también cambia el volumen.
-Si sigues manteniendo acción, TECHO5 puede entrar en emparejamiento Bluetooth. **Acción + bajar volumen 10 segundos borra el Echo.**
+Holding volume also changes the volume. If you keep holding action, TECHO5 may start Bluetooth pairing. **Action + volume down for 10 seconds erases the Echo.**
 
-## Correo, Unraid, copias, Vaultisse
-- Correo: Proton Mail Bridge accesible desde el contenedor (plan de pago). `MAIL_SELF_SIGNED=true` no verifica su certificado.
-- Unraid: clave API de solo lectura.
-- Copias, al final del script de Borg si ha ido bien:
-  `curl -fsS -X POST -H "Authorization: Bearer HEARTBEAT_TOKEN" http://IP:8787/heartbeat/borg`
-- Vaultisse: `VAULTISSE_STATS_URL` debe devolver JSON, p. ej. `{"users": 12}`.
+## Security and privacy
 
-## No incluido
-Música de Nextcloud por el Echo, Proton Calendar y Wazuh.
+- Downloading, calling, deleting reminders and non-`GET` custom APIs need a confirmation that is single use and expires after 2 minutes. Sending email and `DELETE` requests can only be confirmed on your phone (needs ntfy and the Public URL).
+- Home Assistant control never touches locks, alarms, doors or blinds. Plugs do switch without confirmation: check what is connected to them.
+- In AI mode, after reading third-party content (mail, news, files, service replies) the model cannot use any more tools in that request.
+- Settings, user, state and activity log are encrypted with AES-256-GCM. Without `master.key` nothing can be recovered; do not back it up together with the data. Anyone with both can decrypt it.
+- One user, a password of 12 characters or more, 12-hour sessions and a 15-minute lock after 5 failures.
+- **The web UI is plain HTTP.** Use it on a trusted LAN or behind HTTPS (for example `tailscale serve`). Never expose it to the internet.
+- Echo audio replies travel over your LAN at random URLs that expire after 5 minutes.
+- What leaves your network: the voice model downloads from Hugging Face, and whatever services, feeds and APIs you configure.
 
-## Desarrollo
+## Development
 
-    npm ci && npm test
-    MASTER_KEY=$(openssl rand -hex 32) DATA_DIR=./data npm start
+```bash
+npm ci && npm test
+MASTER_KEY=$(openssl rand -hex 32) DATA_DIR=./data npm start
+```
 
-Sin `EMBEDDED_VOICE=true` no arrancan Whisper ni Piper: indica `WHISPER_ADDRESS` y `PIPER_ADDRESS` en la web si quieres voz. Cada `MASTER_KEY` nueva deja ilegible el `data/` anterior; guárdala si quieres conservarlo.
+Without `EMBEDDED_VOICE=true` Whisper and Piper do not start: set their addresses on the web if you want voice. A new `MASTER_KEY` makes the previous `data/` unreadable.
 
-Variables que solo se leen del entorno (`docker run -e`): `PORT`, `TZ`, `DATA_DIR`, `MASTER_KEY_FILE` o `MASTER_KEY`, `WHISPER_MODEL` (`small-int8`), `PIPER_VOICE` (voz inicial; la web manda) y `MODELS_DIR`.
+Environment-only variables: `PORT`, `TZ`, `DATA_DIR`, `MASTER_KEY_FILE` or `MASTER_KEY`, `WHISPER_MODEL` (default `small-int8`; `base-int8` uses less memory), `PIPER_VOICE` (initial voice) and `MODELS_DIR`.
 
-## Estructura
-    src/server.js     HTTP, sesiones y arranque
-    src/agent.js      bucle del modelo y herramientas
-    src/confirm.js    confirmaciones
-    src/tools/        una integración por fichero
-    src/voice/        satélite ESPHome, Wyoming y detección de voz
-    src/web/          interfaz
-    test/             pruebas (node --test)
+```
+src/server.js     HTTP, sessions and startup
+src/agent.js      model loop and tools
+src/commands/     fixed commands: one file per language
+src/i18n.js       every sentence the assistant says
+src/confirm.js    confirmations
+src/tools/        one integration per file
+src/voice/        ESPHome satellite, Wyoming and voice detection
+src/web/          web UI
+test/             tests (node --test)
+```
+
+## Roadmap
+
+Help is welcome on any of these:
+
+- [ ] Verify the whole setup on a real Echo Dot 5 (with and without clock)
+- [ ] Test every integration against real services
+- [ ] Verify phone calls through Asterisk and `chan_mobile`
+- [ ] Music playback on the Echo
+- [ ] More languages
+- [ ] Proton Calendar and Wazuh
+- [ ] HTTPS out of the box
+
+## Contributing
+
+You do not need an Echo to contribute: the web chat runs every command by text. Read [CONTRIBUTING.md](CONTRIBUTING.md), or just [open an issue](https://github.com/AlbertAmat/artemis-assistant/issues/new/choose) with a phrase it did not understand.
+
+## Built with
+
+[TECHO5](https://github.com/HuskerMinion/techo5) and [firebreak](https://github.com/Gamer92000/firebreak), which make the Echo yours; [faster-whisper](https://github.com/SYSTRAN/faster-whisper) and [Piper](https://github.com/OHF-Voice/piper1-gpl) through [Wyoming](https://github.com/rhasspy/wyoming); [aioesphomeapi](https://github.com/esphome/aioesphomeapi); [ImapFlow and Nodemailer](https://nodemailer.com).
+
+## License
+
+[MIT](LICENSE). The Docker image also bundles third-party software under its own licenses; in particular Piper is GPL-3.0-or-later.
+
+## Disclaimer
+
+Not affiliated with or endorsed by Amazon, TECHO5 or any service named here. "Echo" and "Alexa" are Amazon trademarks.

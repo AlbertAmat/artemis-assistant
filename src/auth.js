@@ -5,7 +5,7 @@ import { safeEqual } from './confirm.js';
 const derive = promisify(scrypt);
 const SESSION_MS = 12 * 3600 * 1000;
 
-/** Un único usuario, sesiones en memoria y bloqueo tras 5 fallos. */
+/** A single user, sessions in memory and a lock after 5 failures. */
 export function createAuth(store, { now = Date.now, setupCode = randomBytes(6).toString('hex') } = {}) {
   const sessions = new Map();
   let failures = [];

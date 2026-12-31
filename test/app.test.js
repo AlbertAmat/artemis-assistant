@@ -12,7 +12,7 @@ import { qbittorrentTools } from '../src/tools/qbittorrent.js';
 
 const env = { JELLYFIN_URL: 'http://jf', JELLYFIN_API_KEY: 'k', QBIT_URL: 'http://qb' };
 
-test('confirmación: frase exacta, un solo uso y caducidad', async () => {
+test('confirmation: exact phrase, single use and expiry', async () => {
   let time = 0, runs = 0;
   const c = new Confirmations({ now: () => time });
   c.create('peli', async () => runs++);
@@ -25,13 +25,13 @@ test('confirmación: frase exacta, un solo uso y caducidad', async () => {
   assert.equal(runs, 1);
 });
 
-test('botón con token incorrecto no ejecuta', async () => {
+test('button with a wrong token runs nothing', async () => {
   const c = new Confirmations();
   const p = c.create('peli', async () => assert.fail('no debe ejecutarse'));
   assert.equal(await c.fromButton(p.id, 'malo', true), null);
 });
 
-test('pedir descarga no descarga hasta confirmar', async () => {
+test('requesting a download downloads nothing until confirmed', async () => {
   const calls = [];
   const fetchFn = async (url) => {
     calls.push(new URL(url).pathname);
@@ -66,7 +66,7 @@ async function start(options) {
   return { server, call, login, dir, vault };
 }
 
-test('login obligatorio, CSRF y registro cifrado', async () => {
+test('mandatory sign-in, CSRF and encrypted log', async () => {
   let turn = 0, refreshed = false;
   const fetchFn = async (url) => {
     if (url.startsWith('http://jf')) { refreshed = true; return new Response(null, { status: 204 }); }
@@ -86,7 +86,7 @@ test('login obligatorio, CSRF y registro cifrado', async () => {
   server.close();
 });
 
-test('ajustes cifrados, sin revelar secretos y aplicados sin reiniciar', async () => {
+test('settings are encrypted, hide secrets and apply without restarting', async () => {
   const hosts = [];
   const { server, call, login, dir, vault } = await start({ fetchFn: async (url) => { hosts.push(url); return new Response(''); } });
   await login();
@@ -98,6 +98,6 @@ test('ajustes cifrados, sin revelar secretos y aplicados sin reiniciar', async (
   const file = join(dir, 'config.enc');
   assert.doesNotMatch(readFileSync(file, 'utf8'), /secreta|nueva/);
   assert.equal(createSettings(env, file, vault).config().jellyfin.apiKey, 'clave-secreta');
-  assert.throws(() => createSettings(env, file, createVault('otra-clave-distinta-larga', join(dir, 'salt'))), /descifrar/);
+  assert.throws(() => createSettings(env, file, createVault('otra-clave-distinta-larga', join(dir, 'salt'))), /decrypt/);
   server.close();
 });

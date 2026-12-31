@@ -1,10 +1,10 @@
 import { spawn } from 'node:child_process';
 
-/** Whisper y Piper dentro del contenedor: se reinician si caen o si cambia el idioma o la voz. */
+/** Whisper and Piper inside the container: restarted if they crash or the language or voice changes. */
 export function startEngines(env = process.env, log = console, { spawnFn = spawn, retryMs = 10000 } = {}) {
   const dir = env.MODELS_DIR || '/data/models';
   const common = ['--data-dir', dir, '--download-dir', dir];
-  const childEnv = { PATH: env.PATH, HOME: '/data', HF_HOME: `${dir}/hf` }; // sin la clave maestra
+  const childEnv = { PATH: env.PATH, HOME: '/data', HF_HOME: `${dir}/hf` }; // without the master key
 
   function engine(module) {
     let args, child, timer;
@@ -15,7 +15,7 @@ export function startEngines(env = process.env, log = console, { spawnFn = spawn
       child.on('error', (err) => log.error(`${module}: ${err.message}`));
       child.on('close', () => {
         child = null;
-        // Parado para cambiarlo: vuelve enseguida. Caído: espera antes de reintentar.
+        // Stopped to change it: restart at once. Crashed: wait before retrying.
         timer = setTimeout(run, args === running ? retryMs : 0);
       });
     };

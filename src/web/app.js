@@ -5,7 +5,7 @@ const el = (tag, props = {}, ...children) => {
   return node;
 };
 
-// Cada tarjeta: título, descripción y campos [clave, etiqueta, ejemplo]. El primer campo indica si está configurada.
+// Each card: title, description and fields [key, label, example]. The first field tells whether it is configured.
 const CARDS = {
   integrations: [
     ['Assistant', 'Server address and time zone', [['PUBLIC_URL', 'Public URL of this server', 'http://192.168.1.10:8787'], ['TZ', 'Time zone', 'Europe/Madrid'], ['ASSISTANT_MODE', 'Mode']]],
@@ -31,11 +31,11 @@ const CARDS = {
     ['Echo', 'ESPHome voice satellite', [['ECHO_ADDRESS', 'Address', '192.168.1.20:6053'], ['WAKE_WORD', 'Wake word', 'okay_nabu'], ['VAD_THRESHOLD', 'Voice detection threshold', '500']]],
     ['Speech engines', 'Whisper and Piper', [['WHISPER_ADDRESS', 'Whisper address'], ['PIPER_ADDRESS', 'Piper address']]],
     ['SIP calls', 'Phone account for the Echo', [['SIP_SERVER', 'Server'], ['SIP_USER', 'Username'], ['SIP_PASSWORD', 'Password'], ['SIP_TRANSPORT', 'Transport (tls, tcp, udp)', 'tls'], ['CALL_ASK_LINE', 'Which phone to call with']]],
-    ['Buttons', 'Phrases run by holding a button', [['BUTTON_ACTION_HOLD', 'Idle: hold action'], ['BUTTON_VOL_UP_HOLD', 'Idle: hold volume up'], ['BUTTON_VOL_DOWN_HOLD', 'Idle: hold volume down'], ['PENDING_ACTION_HOLD', 'Pending: hold action', 'cancelar'], ['PENDING_VOL_UP_HOLD', 'Pending: hold volume up', 'confirmar'], ['PENDING_VOL_DOWN_HOLD', 'Pending: hold volume down', 'cancelar']]],
+    ['Buttons', 'Phrases run by holding a button', [['BUTTON_ACTION_HOLD', 'Idle: hold action'], ['BUTTON_VOL_UP_HOLD', 'Idle: hold volume up'], ['BUTTON_VOL_DOWN_HOLD', 'Idle: hold volume down'], ['PENDING_ACTION_HOLD', 'Pending: hold action', 'cancel'], ['PENDING_VOL_UP_HOLD', 'Pending: hold volume up', 'confirm'], ['PENDING_VOL_DOWN_HOLD', 'Pending: hold volume down', 'cancel']]],
   ],
 };
 
-// Lo que necesita cada servicio para funcionar, cuando no basta con el primer campo.
+// What each service needs to work, when the first field is not enough.
 const REQUIRED = {
   Jellyfin: ['JELLYFIN_URL', 'JELLYFIN_API_KEY'], Plex: ['PLEX_URL', 'PLEX_TOKEN'],
   Sonarr: ['SONARR_URL', 'SONARR_API_KEY'], Radarr: ['RADARR_URL', 'RADARR_API_KEY'],
@@ -50,7 +50,7 @@ const WAKE_WORDS = [['okay_nabu', 'Okay Nabu'], ['hey_jarvis', 'Hey Jarvis'], ['
 let choices = { languages: {}, words: WAKE_WORDS };
 
 function select(f, options) {
-  // Un valor guardado que no esté en la lista no debe perderse al guardar.
+  // A saved value that is not in the list must not be lost on save.
   const all = [['', 'Default'], ...options];
   if (f.value && !all.some(([value]) => value === f.value)) all.push([f.value, f.value]);
   const node = el('select', { name: f.key }, ...all.map(([value, textContent]) => el('option', { value, textContent })));
@@ -114,7 +114,7 @@ async function load() {
     details.dataset.name = name;
     return details;
   };
-  // Un campo nuevo sin tarjeta no debe desaparecer de la web.
+  // A new field without a card must not disappear from the web.
   const known = new Set(Object.values(CARDS).flat().flatMap(([, , list]) => list.map(([key]) => key)));
   const rest = [...fields.keys()].filter((key) => !known.has(key) && !key.startsWith('GENERIC_')).map((key) => [key, key]);
   for (const [id, cards] of Object.entries(CARDS)) {
@@ -124,7 +124,7 @@ async function load() {
   await loadApis();
 }
 
-// Los campos no llevan "name": así no viajan con el formulario general.
+// The fields have no "name", so they are not sent with the main form.
 function apiCard(api = { name: '', description: '', url: '', method: 'GET', auth: 'none', user: '', authHeader: '', body: '' }) {
   const inputs = {};
   const row = (key, label, node) => { inputs[key] = node; return el('label', {}, label, node); };
@@ -166,7 +166,7 @@ function apiCard(api = { name: '', description: '', url: '', method: 'GET', auth
     original: api.name, ...Object.fromEntries(Object.entries(inputs).map(([key, node]) => [key, node.parentNode.hidden ? '' : node.value])),
   });
   const buttons = [el('button', { type: 'button', textContent: api.name ? 'Save' : 'Add', onclick: save })];
-  // Borrar pide un segundo clic.
+  // Deleting takes a second click.
   const remove = el('button', { type: 'button', className: 'ghost', textContent: api.name ? 'Delete' : 'Cancel' });
   remove.onclick = () => {
     if (!api.name) return details.remove();
@@ -180,7 +180,7 @@ function apiCard(api = { name: '', description: '', url: '', method: 'GET', auth
       el('div', {}, el('h3', { textContent: api.name || 'New API' }), el('p', { className: 'muted', textContent: api.description })),
       el('span', { className: 'badge', textContent: api.method })),
     el('div', { className: 'body' }, ...rows, ...buttons, message));
-  // Intro guarda esta API, no los ajustes generales.
+  // Enter saves this API, not the general settings.
   details.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' || e.target.tagName !== 'INPUT') return;
     e.preventDefault();
@@ -209,7 +209,7 @@ for (const tab of document.querySelectorAll('[data-tab]')) {
   });
 }
 
-// Al cambiar de idioma cambian las voces posibles.
+// Changing the language changes the available voices.
 $('settings').addEventListener('change', (e) => {
   if (e.target.name !== 'LANGUAGE_CODE') return;
   const voice = $('settings').elements.PIPER_VOICE;

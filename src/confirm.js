@@ -1,6 +1,9 @@
 import { randomUUID, randomBytes, timingSafeEqual } from 'node:crypto';
+import { messages } from './i18n.js';
 
-const PHRASES = { confirmo: true, 'confirmo descarga': true, 'confirmo la descarga': true, cancela: false, cancelar: false, 'cancela la descarga': false, confirm: true, cancel: false, 'cancel·la': false };
+const ACCEPT = ['confirm', 'confirm download', 'confirm the download', 'confirmo', 'confirmo descarga', 'confirmo la descarga', 'confirmo descarrega', 'confirmo la descarrega'];
+const REJECT = ['cancel', 'cancel download', 'cancel the download', 'cancela', 'cancelar', 'cancela la descarga', 'cancel·la', 'cancel·lar', 'cancella', 'cancel·la la descarrega'];
+const PHRASES = Object.fromEntries([...ACCEPT.map((p) => [p, true]), ...REJECT.map((p) => [p, false])]);
 const WAKE = /^(alexa|echo|amazon|computer|ziggy)\s+/;
 
 export const normalize = (t) => t.toLowerCase().normalize('NFD').replace(/\p{M}|[.,!¡?¿]/gu, '').trim().replace(WAKE, '');
@@ -10,15 +13,16 @@ export const safeEqual = (a = '', b = '') => {
   return x.length === y.length && timingSafeEqual(x, y);
 };
 
-/** Una sola acción pendiente, con caducidad y de un solo uso. La decide el código, nunca el LLM. */
+/** A single pending action, single use and with an expiry. Code decides it, never the LLM. */
 export class Confirmations {
-  constructor({ ttlMs = 120000, now = Date.now } = {}) {
+  constructor({ ttlMs = 120000, now = Date.now, language = 'es' } = {}) {
     this.ttlMs = ttlMs;
     this.now = now;
+    this.language = language;
     this.pending = null;
   }
 
-  /** phoneOnly: solo se aprueba con el botón del móvil (correos, borrados...). */
+  /** phoneOnly: only approved with the phone button (email, deletions...). */
   create(summary, run, { phoneOnly = false } = {}) {
     this.pending = { id: randomUUID(), token: randomBytes(24).toString('hex'), summary, run, phoneOnly, expires: this.now() + this.ttlMs };
     return this.pending;
@@ -30,19 +34,20 @@ export class Confirmations {
   }
 
   async resolve(accept) {
+    const say = messages(this.language);
     const p = this.current();
-    if (!p) return 'No hay nada pendiente o ha caducado.';
+    if (!p) return say.nothingPending;
     this.pending = null;
-    if (!accept) return 'Cancelado.';
+    if (!accept) return say.cancelled;
     await p.run();
-    return `Hecho: ${p.summary}`;
+    return say.done(p.summary);
   }
 
-  /** Devuelve null si el texto no es una frase exacta de confirmación. */
+  /** Returns null unless the text is an exact confirmation phrase. */
   async fromText(text) {
     const key = normalize(text);
     if (!Object.hasOwn(PHRASES, key) || !this.current()) return null;
-    if (PHRASES[key] && this.current().phoneOnly) return 'Eso solo se puede confirmar en el móvil.';
+    if (PHRASES[key] && this.current().phoneOnly) return messages(this.language).phoneOnly;
     return this.resolve(PHRASES[key]);
   }
 

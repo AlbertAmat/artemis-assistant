@@ -57,17 +57,18 @@ export function createServer(settings, { fetchFn = fetch, stateFile, logFile, va
       plexTools, arrTools, uptimeKumaTools, homeAssistantTools, genericTools]
       .flatMap((f) => f(config, deps)).concat(qbit);
     tools.push(...briefingTool(tools));
-    confirmations.pending = null; // no ejecutar nada pedido con la configuración anterior
+    confirmations.pending = null; // never run something requested under the previous settings
+    confirmations.language = config.speech.language;
     handle = createAgent({ config, tools, confirmations, fetchFn, audit });
     satellite?.stop();
     let press;
     satellite = createSatellite(config.voice, config.voice.echo ? echoKey() : '', {
-      handle: (text) => handle(text, { source: 'voz' }),
+      handle: (text) => handle(text, { source: 'voice' }),
       publish: audio.publish,
       button: (type) => press(type),
-      // Sigue escuchando sin palabra clave si ha preguntado algo o hay algo por confirmar.
+      // Keeps listening without the wake word after a question or with something to confirm.
       followUp: (answer) => answer.trim().endsWith('?') || Boolean(confirmations.current() && !confirmations.current().phoneOnly),
-      error: (err) => audit.add({ source: 'voz', text: '(audio)', error: err.message }),
+      error: (err) => audit.add({ source: 'voice', text: '(audio)', error: err.message }),
     }, bridge && { start: bridge });
     satellite.wanted = config.voice.wakeWord;
     press = createButtons({ buttons: config.buttons, confirmations, handle, say: satellite.say, audit });
@@ -75,7 +76,7 @@ export function createServer(settings, { fetchFn = fetch, stateFile, logFile, va
   }
   apply();
 
-  // Cualquier respuesta HTTP cuenta como alcanzable; no valida credenciales.
+  // Any HTTP answer counts as reachable; credentials are not checked.
   const testConnections = () => Promise.all(
     Object.entries({ Ollama: config.mode === 'ai' ? config.ollama : {}, Jellyfin: config.jellyfin, qBittorrent: config.qbit, Nextcloud: config.nextcloud, ntfy: config.ntfy, Vaultisse: config.vaultisse,
       Plex: config.plex, Sonarr: config.sonarr, Radarr: config.radarr, 'Uptime Kuma': config.uptimeKuma, 'Home Assistant': config.homeAssistant })
@@ -102,10 +103,10 @@ export function createServer(settings, { fetchFn = fetch, stateFile, logFile, va
       const button = req.url.match(/^\/confirm\/([\w-]+)\/(accept|reject)$/);
       if (req.method === 'POST' && button) {
         const answer = await confirmations.fromButton(button[1], req.headers['x-confirm-token'], button[2] === 'accept');
-        if (answer) audit.add({ source: 'móvil', text: button[2] === 'accept' ? 'confirmar' : 'cancelar', answer });
+        if (answer) audit.add({ source: 'phone', text: button[2] === 'accept' ? 'confirm' : 'cancel', answer });
         return answer ? send(200, { answer }) : send(404, { error: 'expired or not valid' });
       }
-      // Lo llama el script de copias al terminar: su token no da acceso a nada más.
+      // Called by the backup script when it finishes: its token grants nothing else.
       const beat = req.url.match(/^\/heartbeat\/([\w-]{1,40})$/);
       if (req.method === 'POST' && beat) {
         if (!config.heartbeatToken || !safeEqual(req.headers.authorization, `Bearer ${config.heartbeatToken}`)) return send(401, { error: 'unauthorized' });
@@ -118,7 +119,7 @@ export function createServer(settings, { fetchFn = fetch, stateFile, logFile, va
         return data ? res.writeHead(200, { 'Content-Type': 'audio/wav', 'Content-Length': data.length }).end(data) : send(404, { error: 'not found' });
       }
       if (req.method === 'GET' && req.url === '/api/status') return send(200, { setup: auth.needsSetup() });
-      // Las peticiones del navegador deben venir de esta misma web (CSRF).
+      // Browser requests must come from this same site (CSRF).
       if (req.method === 'POST' && req.headers.origin && new URL(req.headers.origin).host !== req.headers.host) {
         return send(403, { error: 'origin not allowed' });
       }
@@ -195,13 +196,13 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const dir = env.DATA_DIR || '/data';
   const master = env.MASTER_KEY_FILE ? readFileSync(env.MASTER_KEY_FILE, 'utf8').trim() : env.MASTER_KEY;
   const vault = createVault(master, join(dir, 'salt'));
-  // Por defecto, voz dentro del propio contenedor.
+  // By default, voice runs inside this container.
   const defaults = env.EMBEDDED_VOICE === 'true' ? { WHISPER_ADDRESS: '127.0.0.1:10300', PIPER_ADDRESS: '127.0.0.1:10200' } : {};
   const settings = createSettings({ TZ: env.TZ, PIPER_VOICE: env.PIPER_VOICE, ...defaults }, join(dir, 'config.enc'), vault);
   const setupCode = randomBytes(6).toString('hex');
   const options = { vault, setupCode, stateFile: join(dir, 'state.enc'), logFile: join(dir, 'log.enc') };
-  if (createStore(options.stateFile, vault).get('user') === undefined) console.log(`Código de primer acceso: ${setupCode}`);
+  if (createStore(options.stateFile, vault).get('user') === undefined) console.log(`First access code: ${setupCode}`);
   if (env.EMBEDDED_VOICE === 'true') options.engines = startEngines(env);
   const port = Number(env.PORT) || 8787;
-  createServer(settings, options).listen(port, () => console.log(`Asistente en :${port}`));
+  createServer(settings, options).listen(port, () => console.log(`Assistant on :${port}`));
 }

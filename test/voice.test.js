@@ -29,7 +29,7 @@ const fakeBridge = () => {
 };
 const until = async (fn) => { for (let i = 0; i < 200 && !fn(); i++) await new Promise((r) => setTimeout(r, 10)); assert.ok(fn()); };
 
-test('voz: Echo -> Whisper -> agente -> Piper -> Echo, con repregunta', async () => {
+test('voice: Echo -> Whisper -> agent -> Piper -> Echo, with follow-up', async () => {
   const whisper = await listen((e, send) => e.type === 'audio-stop' && send('transcript', { text: 'hola' }));
   const piper = await listen((e, send) => {
     send('audio-chunk', { rate: 22050, width: 2, channels: 1 }, Buffer.alloc(5000));
@@ -52,7 +52,7 @@ test('voz: Echo -> Whisper -> agente -> Piper -> Echo, con repregunta', async ()
   whisper.close(); piper.close();
 });
 
-test('llamadas: cuenta SIP al Echo y números sin +', async () => {
+test('calls: SIP account to the Echo and numbers without +', async () => {
   const bridge = fakeBridge();
   const satellite = createSatellite({ echo: '127.0.0.1', whisper: 'a', piper: 'b' }, 'clave',
     { handle() {}, publish() {}, button() {}, followUp() {}, error() {} }, { start: () => bridge.child, log: { error() {} } });
@@ -61,7 +61,7 @@ test('llamadas: cuenta SIP al Echo y números sin +', async () => {
   await until(() => satellite.status.canCall);
   satellite.dial('+34600111222');
   satellite.dial('+33123456789');
-  satellite.dial('600111222', 'servidor');
+  satellite.dial('600111222', 'server');
   satellite.sip({ server: 'sip.example', username: 'u', password: 'p' });
   await until(() => bridge.sent.some((m) => m.cmd === 'sip'));
   assert.deepEqual(bridge.sent.filter((m) => m.cmd === 'dial').map((m) => m.number), ['600111222', '0033123456789', '*2600111222']);
@@ -69,12 +69,12 @@ test('llamadas: cuenta SIP al Echo y números sin +', async () => {
   satellite.stop();
 });
 
-test('botones: confirman lo pendiente, pero no un correo', async () => {
+test('buttons: confirm what is pending, but not an email', async () => {
   let runs = 0;
   const confirmations = new Confirmations();
   const said = [];
   const press = createButtons({
-    buttons: { idle: { ACTION_HOLD: 'resumen' }, pending: { VOL_UP_HOLD: 'confirmar' } }, confirmations,
+    buttons: { idle: { ACTION_HOLD: 'resumen' }, pending: { VOL_UP_HOLD: 'confirm' } }, confirmations,
     handle: async (t) => `orden ${t}`, say: async (t) => said.push(t), audit: { add() {} },
   });
   confirmations.create('peli', async () => runs++);
@@ -87,13 +87,13 @@ test('botones: confirman lo pendiente, pero no un correo', async () => {
   assert.deepEqual(said, ['Hecho: peli', 'Eso solo se puede confirmar en el móvil.', 'orden resumen']);
 });
 
-test('un correo pendiente no se aprueba por voz', async () => {
+test('a pending email cannot be approved by voice', async () => {
   const c = new Confirmations();
   c.create('correo', async () => assert.fail('no'), { phoneOnly: true });
   assert.match(await c.fromText('Alexa, confirmo'), /móvil/);
 });
 
-test('tras leer contenido ajeno no se ofrecen más herramientas', async () => {
+test('no more tools after reading third-party content', async () => {
   const offered = [];
   const fetchFn = async (_u, o) => {
     offered.push(JSON.parse(o.body).tools.length);

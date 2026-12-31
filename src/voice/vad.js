@@ -1,4 +1,4 @@
-/** Detector de fin de frase por energía (PCM 16 bit mono 16 kHz). */
+/** Energy-based end-of-sentence detector (16-bit mono 16 kHz PCM). */
 export function createVad({ threshold = 500, silenceMs = 900, startTimeoutMs = 5000, maxMs = 12000 } = {}) {
   let total = 0, silence = 0, voiced = 0;
   return (pcm) => {

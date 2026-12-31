@@ -1,46 +1,49 @@
 import { randomUUID } from 'node:crypto';
 import { request } from '../http.js';
+import { messages } from '../i18n.js';
 
 const xml = (s) => String(s).replace(/[<>&'"]/g, (c) => `&#${c.charCodeAt(0)};`);
 const clean = (s) => s.replace(/<!\[CDATA\[|\]\]>|<[^>]*>/g, '').trim();
 
-export function reminderTools(_config, { store, now = Date.now, confirmations }) {
+export function reminderTools(config, { store, now = Date.now, confirmations }) {
+  const say = messages(config.speech?.language);
   return [{
     name: 'remind',
-    description: 'Crea un aviso o temporizador dentro de N minutos',
+    description: 'Creates a reminder or timer N minutes from now',
     parameters: { type: 'object', properties: { text: { type: 'string' }, minutes: { type: 'number' } }, required: ['text', 'minutes'] },
     async run({ text, minutes }) {
-      if (!(minutes > 0 && minutes <= 525600)) return 'Minutos no válidos.';
+      if (!(minutes > 0 && minutes <= 525600)) return say.invalidMinutes;
       store.set('reminders', [...store.get('reminders', []), { id: randomUUID(), text: String(text), at: now() + minutes * 60000 }]);
-      return `Aviso creado para dentro de ${minutes} minutos.`;
+      return say.reminderCreated(minutes);
     },
   }, {
     name: 'list_reminders',
-    description: 'Lista los avisos y temporizadores pendientes',
+    description: 'Lists the pending reminders and timers',
     parameters: { type: 'object', properties: {} },
     async run() {
       const all = [...store.get('reminders', [])].sort((a, b) => a.at - b.at);
-      return all.map((r) => `${r.text}: faltan ${Math.max(1, Math.round((r.at - now()) / 60000))} min`).join('\n') || 'No hay avisos pendientes.';
+      return all.map((r) => say.reminderLine(r.text, Math.max(1, Math.round((r.at - now()) / 60000)))).join('\n') || say.noReminders;
     },
   }, {
     name: 'cancel_reminders',
-    description: 'Borra todos los avisos y temporizadores. Pide confirmación.',
+    description: 'Deletes all reminders and timers. Asks for confirmation.',
     parameters: { type: 'object', properties: {} },
     async run() {
       const ids = store.get('reminders', []).map((r) => r.id);
-      if (!ids.length) return { final: 'No hay avisos pendientes.' };
-      // Solo se borran los que había al preguntar.
-      confirmations.create(`Borrar ${ids.length} avisos`, async () => store.set('reminders', store.get('reminders', []).filter((r) => !ids.includes(r.id))));
-      return { final: `¿Borro ${ids.length === 1 ? 'el aviso pendiente' : `los ${ids.length} avisos pendientes`}? Di "confirmo" o "cancela".` };
+      if (!ids.length) return { final: say.noReminders };
+      // Only those that existed when asking are deleted.
+      confirmations.create(say.cancelRemindersSummary(ids.length), async () => store.set('reminders', store.get('reminders', []).filter((r) => !ids.includes(r.id))));
+      return { final: say.askCancelReminders(ids.length) };
     },
   }];
 }
 
-export function newsTools({ news }, { fetchFn }) {
+export function newsTools({ news, speech }, { fetchFn }) {
   if (!news.feeds.length) return [];
+  const say = messages(speech?.language);
   return [{
     name: 'news',
-    description: 'Titulares de noticias de ciberseguridad',
+    description: 'Cybersecurity news headlines',
     untrusted: true,
     parameters: { type: 'object', properties: {} },
     async run() {
@@ -48,19 +51,20 @@ export function newsTools({ news }, { fetchFn }) {
         try {
           const body = await (await request(url, {}, fetchFn)).text();
           return body.split(/<(?:item|entry)[\s>]/).slice(1, 6).map((i) => clean(i.match(/<title[^>]*>([\s\S]*?)<\/title>/)?.[1] ?? '')).filter(Boolean);
-        } catch { return [`(no se pudo leer ${url})`]; }
+        } catch { return [say.feedFailed(url)]; }
       }));
-      return all.flat().join('\n') || 'Sin noticias.';
+      return all.flat().join('\n') || say.noNews;
     },
   }];
 }
 
-export function fileTools({ nextcloud: nc }, { fetchFn }) {
+export function fileTools({ nextcloud: nc, speech }, { fetchFn }) {
   if (!nc.url || !nc.user || !nc.password) return [];
+  const say = messages(speech?.language);
   const auth = `Basic ${Buffer.from(`${nc.user}:${nc.password}`).toString('base64')}`;
   return [{
     name: 'search_files',
-    description: 'Busca ficheros y fotos en Nextcloud por nombre',
+    description: 'Searches files and photos in Nextcloud by name',
     untrusted: true,
     parameters: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] },
     async run({ name }) {
@@ -71,7 +75,7 @@ export function fileTools({ nextcloud: nc }, { fetchFn }) {
 <d:limit><d:nresults>10</d:nresults></d:limit></d:basicsearch></d:searchrequest>`;
       const res = await request(`${nc.url}/remote.php/dav/`, { method: 'SEARCH', headers: { Authorization: auth, 'Content-Type': 'text/xml' }, body }, fetchFn);
       const hits = [...(await res.text()).matchAll(/<d:href>([^<]+)<\/d:href>/g)].map((m) => decodeURIComponent(m[1]).split(`/files/${nc.user}/`)[1]);
-      return hits.filter(Boolean).join('\n') || 'No encontrado.';
+      return hits.filter(Boolean).join('\n') || say.notFound;
     },
   }];
 }
@@ -81,7 +85,7 @@ export function briefingTool(tools) {
   if (!parts.length) return [];
   return [{
     name: 'daily_briefing',
-    description: 'Resumen del día: agenda, correos sin leer y noticias',
+    description: 'Daily briefing: calendar, unread mail and news',
     untrusted: true,
     parameters: { type: 'object', properties: {} },
     async run() {

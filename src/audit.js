@@ -1,7 +1,7 @@
 import { appendFileSync, readFileSync, renameSync, statSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 
-/** Registro de acciones: una entrada cifrada por línea. Rota a los 5 MB (guarda un fichero anterior). */
+/** Action log: one encrypted entry per line. Rotates at 5 MB (keeps one previous file). */
 export function createAudit(file, vault, { maxBytes = 5e6 } = {}) {
   const memory = [];
   const lines = (path) => {
@@ -17,7 +17,7 @@ export function createAudit(file, vault, { maxBytes = 5e6 } = {}) {
         try { if (statSync(file).size > maxBytes) renameSync(file, `${file}.1`); }
         catch (err) { if (err.code !== 'ENOENT') throw err; }
         appendFileSync(file, `${vault.seal(record)}\n`, { mode: 0o600 });
-      } catch (err) { console.error(`registro: ${err.message}`); }
+      } catch (err) { console.error(`audit log: ${err.message}`); }
     },
     list(limit = 200) {
       if (!file) return memory.slice(-limit).reverse();

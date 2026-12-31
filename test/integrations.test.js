@@ -21,7 +21,7 @@ const generic = (apis, calls) => {
   return { confirmations, tool: genericTools(config, { fetchFn, confirmations })[0] };
 };
 
-test('api genérica: GET directo, parámetros escapados y secreto en cabecera', async () => {
+test('generic API: GET runs directly, parameters escaped, secret in a header', async () => {
   const calls = [];
   const { tool } = generic([api({ headers: { key: '{{secret:k}}' } })], calls);
   assert.equal(await tool.run({ id: 'a/../b?c' }), 'ok');
@@ -32,7 +32,7 @@ test('api genérica: GET directo, parámetros escapados y secreto en cabecera', 
   assert.equal(calls.length, 1);
 });
 
-test('api genérica: POST no se envía sin confirmar y DELETE no se aprueba por voz', async () => {
+test('generic API: POST needs confirmation and DELETE cannot be approved by voice', async () => {
   const calls = [];
   const post = generic([api({ method: 'POST' })], calls);
   assert.match((await post.tool.run({ id: '1' })).final, /confirmo/);
@@ -45,12 +45,12 @@ test('api genérica: POST no se envía sin confirmar y DELETE no se aprueba por 
   assert.equal(calls.length, 1);
 });
 
-test('api genérica: el modelo no puede elegir el servidor', () => {
+test('generic API: the model cannot choose the server', () => {
   assert.throws(() => parseApis(JSON.stringify([api({ url: 'http://{{host}}/a' })])), /url/);
   assert.throws(() => parseApis(JSON.stringify([api({ url: 'http://h{{port}}' })])), /url/);
 });
 
-test('home assistant: controla luces, nunca cerraduras', async () => {
+test('home assistant: controls lights, never locks', async () => {
   const posts = [];
   const fetchFn = async (url, { method } = {}) => {
     if (method === 'POST') { posts.push(new URL(url).pathname); return Response.json([]); }
@@ -60,12 +60,12 @@ test('home assistant: controla luces, nunca cerraduras', async () => {
     ]);
   };
   const [, control] = homeAssistantTools(loadConfig({ HOMEASSISTANT_URL: 'http://ha', HOMEASSISTANT_TOKEN: 't' }), { fetchFn });
-  await control.run({ name: 'salon', action: 'encender' });
-  await control.run({ name: 'puerta', action: 'apagar' });
+  await control.run({ name: 'salon', action: 'on' });
+  await control.run({ name: 'puerta', action: 'off' });
   assert.deepEqual(posts, ['/api/services/light/turn_on']);
 });
 
-test('plex: actualiza cada biblioteca', async () => {
+test('plex: refreshes every library', async () => {
   const paths = [];
   await plexRefresh({ url: 'http://p', token: 't' }, async (url) => {
     paths.push(new URL(url).pathname);
@@ -74,7 +74,7 @@ test('plex: actualiza cada biblioteca', async () => {
   assert.deepEqual(paths.slice(1), ['/library/sections/1/refresh', '/library/sections/2/refresh']);
 });
 
-test('uptime kuma: avisa una vez de la caída y de la recuperación', async () => {
+test('uptime kuma: reports going down and recovering once', async () => {
   let state = 0;
   const fetchFn = async () => new Response(`monitor_status{monitor_name="Web",monitor_type="http"} ${state}\n`);
   assert.deepEqual(await monitors({ url: 'http://k', apiKey: 'a' }, fetchFn), [{ name: 'Web', state: 0 }]);
@@ -86,7 +86,7 @@ test('uptime kuma: avisa una vez de la caída y de la recuperación', async () =
   assert.deepEqual(said, ['Web está caído.', 'Web vuelve a funcionar.']);
 });
 
-test('api propias desde la web: token cifrado, nunca devuelto y atado a su servidor', async () => {
+test('custom APIs from the web: token encrypted, never returned, tied to its server', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'as-'));
   const vault = createVault('clave-maestra-de-prueba', join(dir, 'salt'));
   const settings = createSettings({}, join(dir, 'config.enc'), vault);
@@ -105,7 +105,7 @@ test('api propias desde la web: token cifrado, nunca devuelto y atado a su servi
   assert.equal(sent.b.Authorization, `Basic ${Buffer.from('u:clave').toString('base64')}`);
   assert.equal(sent.c['X-Api-Key'], 'k3');
 
-  // Editar sin escribir el token lo conserva; cambiar de servidor obliga a escribirlo.
+  // Editing without typing the token keeps it; changing server requires typing it.
   const edit = { ...base, original: 'mi_impresora', name: 'impresora', auth: 'bearer' };
   settings.saveApi({ ...edit, url: 'http://a/otra' });
   assert.equal(settings.apis()[0].hasToken, true);

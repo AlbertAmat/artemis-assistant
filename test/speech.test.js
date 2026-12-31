@@ -6,13 +6,13 @@ import { Confirmations } from '../src/confirm.js';
 import { startEngines } from '../src/voice/engines.js';
 import { createAgent } from '../src/agent.js';
 
-test('idioma y voz: una voz de otro idioma no se usa', () => {
+test('language and voice: a voice from another language is not used', () => {
   assert.deepEqual(loadConfig({}).speech, { language: 'es', voice: 'es_ES-davefx-medium' });
   assert.deepEqual(loadConfig({ LANGUAGE_CODE: 'ca', PIPER_VOICE: 'es_MX-ald-medium' }).speech, { language: 'ca', voice: 'ca_ES-upc_ona-medium' });
   assert.equal(loadConfig({ LANGUAGE: 'en_US:en' }).speech.language, 'es');
 });
 
-test('motores: solo se reinician si cambia algo', async () => {
+test('engines: restarted only when something changes', async () => {
   const started = [];
   const spawnFn = (_cmd, args) => {
     const child = new EventEmitter();
@@ -31,7 +31,7 @@ test('motores: solo se reinician si cambia algo', async () => {
   assert.match(started[2], /wyoming_piper .*es_MX-ald-medium/);
 });
 
-test('confirmación en catalán e inglés', async () => {
+test('confirmation in Catalan and English', async () => {
   const c = new Confirmations();
   c.create('x', async () => {});
   assert.equal(await c.fromText('Cancel·la.'), 'Cancelado.');
@@ -39,7 +39,7 @@ test('confirmación en catalán e inglés', async () => {
   assert.match(await c.fromText('Confirm'), /Hecho/);
 });
 
-test('modo pensamiento: desactivado salvo que se active en la web', async () => {
+test('thinking mode: off unless enabled on the web', async () => {
   const sent = [];
   const fetchFn = async (_url, { body }) => { sent.push(JSON.parse(body)); return Response.json({ message: { role: 'assistant', content: 'ok' } }); };
   for (const env of [{}, { OLLAMA_THINK: 'on' }]) {

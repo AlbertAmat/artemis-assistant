@@ -3,6 +3,7 @@ import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { encode, exchange, parseAddress } from './wyoming.js';
 import { createVad } from './vad.js';
+import { messages } from '../i18n.js';
 
 const MIC = { rate: 16000, width: 2, channels: 1 };
 
@@ -16,11 +17,11 @@ export function wav(pcm, { rate, width, channels }) {
 }
 
 const startBridge = () => spawn('python', [fileURLToPath(new URL('./bridge.py', import.meta.url))], {
-  stdio: ['pipe', 'pipe', 'inherit'], env: { PATH: process.env.PATH, HOME: '/tmp' }, // sin la clave maestra
+  stdio: ['pipe', 'pipe', 'inherit'], env: { PATH: process.env.PATH, HOME: '/tmp' }, // without the master key
 });
 
 /**
- * voice: direcciones; hooks: handle(texto), publish(wav) -> URL, button(tipo), followUp() -> bool.
+ * voice: addresses; hooks: handle(text), publish(wav) -> URL, button(type), followUp() -> bool.
  */
 export function createSatellite(voice, key, hooks, { log = console, start = startBridge } = {}) {
   let child, retry, stopped = false, turn = null, generation = 0;
@@ -36,11 +37,11 @@ export function createSatellite(voice, key, hooks, { log = console, start = star
     return out.at(-1).data.text?.trim() ?? '';
   }
 
-  /** Sintetiza con Piper y devuelve la URL que el Echo descargará. */
+  /** Synthesizes with Piper and returns the URL the Echo will download. */
   async function speech(text) {
     const out = await exchange(voice.piper, 10200, [encode('synthesize', { text })], (e) => e.type === 'audio-stop');
     const chunks = out.filter((e) => e.type === 'audio-chunk');
-    if (!chunks.length) throw new Error('Piper no ha devuelto audio');
+    if (!chunks.length) throw new Error('Piper returned no audio');
     return hooks.publish(wav(Buffer.concat(chunks.map((c) => c.payload)), { width: 2, channels: 1, rate: 22050, ...chunks[0].data }));
   }
 
@@ -50,7 +51,7 @@ export function createSatellite(voice, key, hooks, { log = console, start = star
   }
 
   async function finish(audio, run) {
-    const current = () => run === generation; // cancelado o sustituido por otra petición
+    const current = () => run === generation; // cancelled or replaced by another request
     event('STT_VAD_END');
     try {
       const text = await transcribe(audio);
@@ -61,14 +62,14 @@ export function createSatellite(voice, key, hooks, { log = console, start = star
       if (!current()) return;
       const url = await speech(answer);
       if (!current()) return;
-      event('INTENT_END', { conversation_id: 'asistente', continue_conversation: hooks.followUp(answer) ? '1' : '0' });
+      event('INTENT_END', { conversation_id: 'assistant', continue_conversation: hooks.followUp(answer) ? '1' : '0' });
       event('TTS_START', { text: answer });
       event('TTS_END', { url });
       event('RUN_END');
     } catch (err) {
-      log.error(`voz: ${err.message}`);
+      log.error(`voice: ${err.message}`);
       hooks.error(err);
-      if (current()) fail('asistente', 'error');
+      if (current()) fail('assistant', 'error');
     }
   }
 
@@ -105,9 +106,9 @@ export function createSatellite(voice, key, hooks, { log = console, start = star
     child.stdin.on('error', () => {});
     send({ host, port, key });
     createInterface({ input: child.stdout }).on('line', (line) => {
-      try { onMessage(JSON.parse(line)); } catch (err) { log.error(`voz: ${err.message}`); }
+      try { onMessage(JSON.parse(line)); } catch (err) { log.error(`voice: ${err.message}`); }
     });
-    child.on('error', (err) => log.error(`voz: ${err.message}`));
+    child.on('error', (err) => log.error(`voice: ${err.message}`));
     child.on('close', () => {
       status.connected = false;
       if (!stopped) retry = setTimeout(launch, 5000);
@@ -120,17 +121,17 @@ export function createSatellite(voice, key, hooks, { log = console, start = star
     async say(text) {
       if (!status.connected) return;
       try { send({ cmd: 'announce', url: await speech(text), text }); }
-      catch (err) { log.error(`voz: ${err.message}`); }
+      catch (err) { log.error(`voice: ${err.message}`); }
     },
-    /** Deja en el Echo la cuenta SIP (usuario vacío = cerrar sesión). */
+    /** Stores the SIP account on the Echo (empty user = sign out). */
     sip({ server, username, password, transport }) {
       if (!status.connected || !status.canCall) throw new Error('The Echo is not connected');
       send({ cmd: 'sip', account: { server: server ?? '', username: username ?? '', password: password ?? '', auth_id: '', outbound_proxy: '', transport: transport ?? '' } });
     },
     dial(number, line) {
-      if (!status.connected || !status.canCall) throw new Error('El Echo no está conectado');
-      // *1 / *2 eligen móvil en la centralita propia (ver README).
-      send({ cmd: 'dial', number: ({ mio: '*1', servidor: '*2' }[line] ?? '') + number.replace(/^(\+|00)34/, '').replace(/^\+/, '00') });
+      if (!status.connected || !status.canCall) throw new Error(messages(voice.language).echoOffline);
+      // *1 / *2 pick the phone on your own PBX (see README).
+      send({ cmd: 'dial', number: ({ mine: '*1', server: '*2' }[line] ?? '') + number.replace(/^(\+|00)34/, '').replace(/^\+/, '00') });
     },
     setWakeWord: (id) => send({ cmd: 'wake_word', id }),
     stop() { stopped = true; clearTimeout(retry); child?.stdin.end(); child?.kill(); },

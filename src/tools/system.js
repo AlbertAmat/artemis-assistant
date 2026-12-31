@@ -1,17 +1,18 @@
 import net from 'node:net';
 import { request } from '../http.js';
 import { parseAddress } from '../voice/wyoming.js';
+import { messages, LOCALES } from '../i18n.js';
 
 const QUERY = `{ array { state capacity { kilobytes { free total } } disks { name status temp } }
   docker { containers { names state } } }`;
 
-/** Protocolo NIS de apcupsd (puerto 3551). */
+/** apcupsd NIS protocol (port 3551). */
 export function apcStatus(address) {
   return new Promise((resolve, reject) => {
     const socket = net.connect(parseAddress(address, 3551));
     let buf = Buffer.alloc(0);
     const values = {};
-    socket.setTimeout(5000, () => socket.destroy(new Error('el SAI no responde')));
+    socket.setTimeout(5000, () => socket.destroy(new Error('the UPS does not respond')));
     socket.on('connect', () => socket.write(Buffer.from('\x00\x06status', 'latin1')));
     socket.on('data', (c) => {
       buf = Buffer.concat([buf, c]);
@@ -25,24 +26,26 @@ export function apcStatus(address) {
       }
     });
     socket.on('error', reject);
-    socket.on('close', () => reject(new Error('el SAI cerró la conexión')));
+    socket.on('close', () => reject(new Error('the UPS closed the connection')));
   });
 }
 
-export function systemTools({ unraid, ups }, { fetchFn, store }) {
+export function systemTools({ unraid, ups, speech }, { fetchFn, store }) {
+  const say = messages(speech?.language);
+  const locale = LOCALES[speech?.language ?? 'es'];
   const none = { type: 'object', properties: {} };
   const tools = [{
     name: 'backup_status',
-    description: 'Cuándo terminó la última copia de seguridad',
+    description: 'When the last backup finished',
     parameters: none,
     async run() {
       const beats = Object.entries(store.get('beats', {}));
-      return beats.map(([name, at]) => `${name}: ${new Date(at).toLocaleString('es-ES')}`).join('\n') || 'No ha llegado ningún aviso de copia.';
+      return beats.map(([name, at]) => `${name}: ${new Date(at).toLocaleString(locale)}`).join('\n') || say.noBackups;
     },
   }];
   if (unraid.url && unraid.apiKey) tools.push({
     name: 'server_status',
-    description: 'Estado del Unraid: array, espacio, discos y contenedores',
+    description: 'Unraid status: array, space, disks and containers',
     parameters: none,
     async run() {
       const res = await request(`${unraid.url}/graphql`, {
@@ -52,18 +55,18 @@ export function systemTools({ unraid, ups }, { fetchFn, store }) {
       if (errors) throw new Error(errors[0].message);
       const { array, docker } = data;
       const stopped = docker.containers.filter((c) => c.state !== 'RUNNING').map((c) => c.names[0]);
-      return [`Array: ${array.state}`, `Libre: ${(array.capacity.kilobytes.free / 1e9).toFixed(1)} TB`,
+      return [say.serverState(array.state), say.serverFree((array.capacity.kilobytes.free / 1e9).toFixed(1)),
         ...array.disks.map((d) => `${d.name}: ${d.status}, ${d.temp ?? '?'} °C`),
-        `Contenedores parados: ${stopped.join(', ') || 'ninguno'}`].join('\n');
+        say.stoppedContainers(stopped.join(', '))].join('\n');
     },
   });
   if (ups.address) tools.push({
     name: 'ups_status',
-    description: 'Estado del SAI: batería y autonomía',
+    description: 'UPS status: battery and runtime',
     parameters: none,
     async run() {
       const v = await apcStatus(ups.address);
-      return `Estado ${v.STATUS}, batería ${v.BCHARGE}, autonomía ${v.TIMELEFT}, carga ${v.LOADPCT}`;
+      return say.upsStatus(v);
     },
   });
   return tools;

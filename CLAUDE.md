@@ -1,10 +1,11 @@
-# Asistente personal (Node 20+)
+# Personal assistant (Node 20+)
 
-Pendiente: probar contra los servicios reales; música en el Echo; Wazuh.
+Pending: test against the real services; music on the Echo; Wazuh.
 
-Reglas:
-- Borrar, enviar o descargar exige confirmación comprobada en código, nunca por el LLM.
-- Herramientas que devuelven contenido ajeno llevan `untrusted: true`.
-- Sin shell ni socket de Docker. Un solo contenedor, sin compose.
-- Todo lo persistente va cifrado con la clave maestra; toda acción se registra.
-- `npm test` antes de dar algo por hecho.
+Rules:
+- Deleting, sending or downloading requires a confirmation checked in code, never by the LLM.
+- Tools that return third-party content carry `untrusted: true`.
+- No shell and no Docker socket. A single container, no compose.
+- Everything persistent is encrypted with the master key; every action is logged.
+- `npm test` before calling anything done.
+- Code, comments and docs are in English. Spoken phrases live in `src/i18n.js` and `src/commands/` (Spanish, Catalan, English).

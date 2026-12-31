@@ -1,6 +1,7 @@
-/** Gestos que el Echo nos comunica y podemos asignar (la pulsación corta de acción la usa él). */
+import { messages } from './i18n.js';
+
+/** Gestures the Echo reports that can be assigned (it keeps the short action press for itself). */
 export const GESTURES = { action_hold: 'ACTION_HOLD', volume_up_hold: 'VOL_UP_HOLD', volume_down_hold: 'VOL_DOWN_HOLD' };
-export const PENDING_DEFAULTS = { ACTION_HOLD: 'cancelar', VOL_UP_HOLD: 'confirmar', VOL_DOWN_HOLD: 'cancelar' };
 
 export function createButtons({ buttons, confirmations, handle, say, audit, log = console }) {
   return async function press(type) {
@@ -9,20 +10,20 @@ export function createButtons({ buttons, confirmations, handle, say, audit, log 
     try {
       if (confirmations.current()) {
         const action = buttons.pending[gesture];
-        if (action !== 'confirmar' && action !== 'cancelar') return;
-        const accept = action === 'confirmar';
+        if (action !== 'confirm' && action !== 'cancel') return;
+        const accept = action === 'confirm';
         const answer = accept && confirmations.current().phoneOnly
-          ? 'Eso solo se puede confirmar en el móvil.'
+          ? messages(confirmations.language).phoneOnly
           : await confirmations.resolve(accept);
-        audit.add({ source: 'botón', text: `${type}: ${action}`, answer });
+        audit.add({ source: 'button', text: `${type}: ${action}`, answer });
         await say(answer);
       } else if (buttons.idle[gesture]) {
-        // La frase configurada se trata como una orden normal.
-        await say(await handle(buttons.idle[gesture], { source: 'botón' }));
+        // The configured phrase is handled like a normal order.
+        await say(await handle(buttons.idle[gesture], { source: 'button' }));
       }
     } catch (err) {
-      log.error(`botón: ${err.message}`);
-      audit.add({ source: 'botón', text: type, error: err.message });
+      log.error(`button: ${err.message}`);
+      audit.add({ source: 'button', text: type, error: err.message });
     }
   };
 }

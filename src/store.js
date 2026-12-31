@@ -1,6 +1,6 @@
 import { readSealed, writeSealed } from './files.js';
 
-/** Estado persistente cifrado (usuario, recordatorios, copias, descargas avisadas). */
+/** Encrypted persistent state (user, reminders, backups, announced downloads). */
 export function createStore(file, vault) {
   const data = readSealed(file, vault);
   return {

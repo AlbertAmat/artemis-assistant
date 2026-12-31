@@ -1,4 +1,5 @@
 import { request } from '../http.js';
+import { messages } from '../i18n.js';
 
 const call = (plex, path, fetchFn) => request(`${plex.url}${path}`, {
   headers: { 'X-Plex-Token': plex.token, Accept: 'application/json' },
@@ -12,27 +13,28 @@ export async function plexRefresh(plex, fetchFn) {
   }
 }
 
-export function plexTools({ plex }, { fetchFn }) {
+export function plexTools({ plex, speech }, { fetchFn }) {
   if (!plex.url || !plex.token) return [];
+  const say = messages(speech?.language);
   const none = { type: 'object', properties: {} };
   return [
     {
-      name: 'plex_refresh', description: 'Actualiza las bibliotecas de Plex', parameters: none,
-      async run() { await plexRefresh(plex, fetchFn); return 'Escaneo de Plex iniciado.'; },
+      name: 'plex_refresh', description: 'Refreshes the Plex libraries', parameters: none,
+      async run() { await plexRefresh(plex, fetchFn); return say.scanStarted('Plex'); },
     },
     {
-      name: 'plex_search', description: 'Busca una película o serie en Plex', untrusted: true,
+      name: 'plex_search', description: 'Searches for a movie or show in Plex', untrusted: true,
       parameters: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] },
       async run({ query }) {
         const found = await list(plex, `/search?query=${encodeURIComponent(query)}`, 'Metadata', fetchFn);
-        return found.slice(0, 10).map(title).join('\n') || 'No está en Plex.';
+        return found.slice(0, 10).map(title).join('\n') || say.notInPlex;
       },
     },
     {
-      name: 'plex_playing', description: 'Qué se está viendo ahora en Plex', untrusted: true, parameters: none,
+      name: 'plex_playing', description: 'What is being watched on Plex right now', untrusted: true, parameters: none,
       async run() {
         const sessions = await list(plex, '/status/sessions', 'Metadata', fetchFn);
-        return sessions.map((m) => `${m.User?.title ?? '?'}: ${title(m)} (${m.Player?.state ?? '?'})`).join('\n') || 'Nadie está viendo nada.';
+        return sessions.map((m) => `${m.User?.title ?? '?'}: ${title(m)} (${m.Player?.state ?? '?'})`).join('\n') || say.nobodyWatching;
       },
     },
   ];

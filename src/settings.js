@@ -19,7 +19,7 @@ export const FIELDS = [
 ];
 const isSecret = (k) => /PASSWORD|API_KEY|TOKEN|SECRET/.test(k);
 
-/** Las variables de entorno son los valores iniciales; lo guardado desde la web manda. */
+/** Environment variables are the initial values; what is saved from the web wins. */
 export function createSettings(env = process.env, file = env.CONFIG_FILE, vault) {
   let saved = readSealed(file, vault);
   const values = () => ({ ...env, ...saved });
@@ -28,15 +28,15 @@ export function createSettings(env = process.env, file = env.CONFIG_FILE, vault)
   const tokens = () => parseTokens(values().GENERIC_TOKENS);
   const writeApis = (list, keys) => {
     const json = JSON.stringify(list);
-    parseApis(json); // valida antes de guardar
+    parseApis(json); // validate before saving
     write({ ...saved, GENERIC_APIS: json, GENERIC_TOKENS: JSON.stringify(keys) });
   };
-  // "Mi Impresora 3D" -> mi_impresora_3d
+  // "My 3D Printer" -> my_3d_printer
   const slug = (name) => String(name ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
 
   return {
     config: () => loadConfig(values()),
-    /** Los secretos nunca salen del servidor: solo se indica si existen. */
+    /** Secrets never leave the server: only whether they exist is reported. */
     view: () => FIELDS.map((key) => ({
       key, secret: isSecret(key), set: Boolean(values()[key]), value: isSecret(key) ? '' : values()[key] ?? '',
     })),
@@ -44,10 +44,10 @@ export function createSettings(env = process.env, file = env.CONFIG_FILE, vault)
       const next = { ...saved };
       for (const [key, value] of Object.entries(changes)) {
         if (!FIELDS.includes(key) || typeof value !== 'string') throw new Error(`Invalid field: ${key}`);
-        if (isSecret(key) && value === '') continue; // vacío = no cambiar
+        if (isSecret(key) && value === '') continue; // empty = keep
         const clean = value.trim().replace(/\/+$/, '');
         if (key.endsWith('URL') && clean && !/^https?:\/\/\S+$/.test(clean)) throw new Error(`${key}: must start with http:// or https://`);
-        if (key === 'TZ' && clean) new Intl.DateTimeFormat('es', { timeZone: clean });
+        if (key === 'TZ' && clean) new Intl.DateTimeFormat('en', { timeZone: clean });
         if (key === 'LANGUAGE_CODE' && clean && !Object.hasOwn(LANGUAGES, clean)) throw new Error('Unsupported language');
         if (key === 'PIPER_VOICE' && clean && !VOICES.includes(clean)) throw new Error('Unsupported voice');
         if (key === 'ASSISTANT_MODE' && clean && clean !== 'commands') throw new Error('Invalid assistant mode');
@@ -60,7 +60,7 @@ export function createSettings(env = process.env, file = env.CONFIG_FILE, vault)
       write(next);
     },
 
-    /** API propias para la web: sin tokens, solo si hay uno guardado. */
+    /** Custom APIs for the web: no tokens, only whether one is saved. */
     apis() {
       const keys = tokens();
       return parseApis(values().GENERIC_APIS).map(({ name, description, url, method, body, auth, user, authHeader }) => ({
@@ -79,7 +79,7 @@ export function createSettings(env = process.env, file = env.CONFIG_FILE, vault)
 
       const auth = text('auth') || 'none';
       const entry = {
-        ...list[index], // conserva cabeceras y "confirm" puestos a mano
+        ...list[index], // keeps headers and "confirm" set by hand
         name, description: text('description'), url: text('url'), method: text('method') || 'GET', auth,
         user: auth === 'basic' ? text('user') : '', authHeader: auth === 'header' ? text('authHeader') : '',
         body: text('body') ? JSON.parse(text('body')) : undefined,

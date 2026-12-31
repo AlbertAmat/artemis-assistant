@@ -2,9 +2,9 @@ import { scryptSync, randomBytes, createCipheriv, createDecipheriv } from 'node:
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 
-/** AES-256-GCM con clave derivada (scrypt) de la clave maestra. */
+/** AES-256-GCM with a key derived (scrypt) from the master key. */
 export function createVault(masterKey, saltFile) {
-  if (!masterKey || masterKey.length < 16) throw new Error('La clave maestra debe tener al menos 16 caracteres');
+  if (!masterKey || masterKey.length < 16) throw new Error('The master key must be at least 16 characters long');
   let salt;
   try { salt = readFileSync(saltFile); }
   catch (err) {
@@ -26,7 +26,7 @@ export function createVault(masterKey, saltFile) {
       const decipher = createDecipheriv('aes-256-gcm', key, raw.subarray(0, 12), { authTagLength: 16 });
       decipher.setAuthTag(raw.subarray(12, 28));
       try { return JSON.parse(Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]).toString()); }
-      catch { throw new Error('No se puede descifrar: clave maestra incorrecta o fichero alterado'); }
+      catch { throw new Error('Cannot decrypt: wrong master key or altered file'); }
     },
   };
 }

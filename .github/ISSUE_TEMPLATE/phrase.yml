@@ -1,0 +1,13 @@
+name: Phrase not understood
+description: A way of asking that the fixed commands miss
+labels: [commands]
+body:
+  - type: dropdown
+    attributes: { label: Language, options: [English, Spanish, Catalan] }
+    validations: { required: true }
+  - type: input
+    attributes: { label: What you said, description: "Exactly as shown under Activity" }
+    validations: { required: true }
+  - type: input
+    attributes: { label: What it should do }
+    validations: { required: true }

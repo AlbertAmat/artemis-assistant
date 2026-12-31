@@ -35,10 +35,10 @@ export function loadConfig(env = process.env) {
     news: { feeds: (env.NEWS_FEEDS || '').split(/[\s,]+/).filter(Boolean) },
     heartbeatToken: env.HEARTBEAT_TOKEN,
     buttons: {
-      idle: { ACTION_HOLD: env.BUTTON_ACTION_HOLD ?? 'resumen del día', VOL_UP_HOLD: env.BUTTON_VOL_UP_HOLD, VOL_DOWN_HOLD: env.BUTTON_VOL_DOWN_HOLD },
+      idle: { ACTION_HOLD: env.BUTTON_ACTION_HOLD ?? 'daily briefing', VOL_UP_HOLD: env.BUTTON_VOL_UP_HOLD, VOL_DOWN_HOLD: env.BUTTON_VOL_DOWN_HOLD },
       pending: {
-        ACTION_HOLD: env.PENDING_ACTION_HOLD || 'cancelar', VOL_UP_HOLD: env.PENDING_VOL_UP_HOLD || 'confirmar',
-        VOL_DOWN_HOLD: env.PENDING_VOL_DOWN_HOLD || 'cancelar',
+        ACTION_HOLD: env.PENDING_ACTION_HOLD || 'cancel', VOL_UP_HOLD: env.PENDING_VOL_UP_HOLD || 'confirm',
+        VOL_DOWN_HOLD: env.PENDING_VOL_DOWN_HOLD || 'cancel',
       },
     },
   };

@@ -3,13 +3,15 @@ import { request } from './http.js';
 import { isUp } from './tools/vaultisse.js';
 import { plexRefresh } from './tools/plex.js';
 import { monitors } from './tools/uptimekuma.js';
+import { messages } from './i18n.js';
 
-/** Tareas periódicas: avisos, descargas terminadas y vigilancia de Vaultisse. */
+/** Periodic tasks: reminders, finished downloads and service monitoring. */
 export function createJobs({ config, store, qbit, say, audit, fetchFn, now = Date.now, log = console }) {
   let running = false, failures = 0;
-  const tell = async (text) => {
-    audit?.add({ source: 'aviso', text });
-    await Promise.allSettled([say(text), notify(config, 'Asistente', text, fetchFn)]);
+  const text = messages(config.speech?.language);
+  const tell = async (message) => {
+    audit?.add({ source: 'alert', text: message });
+    await Promise.allSettled([say(message), notify(config, text.title, message, fetchFn)]);
   };
 
   const jobs = [
@@ -18,7 +20,7 @@ export function createJobs({ config, store, qbit, say, audit, fetchFn, now = Dat
       const due = all.filter((r) => r.at <= now());
       if (!due.length) return;
       store.set('reminders', all.filter((r) => r.at > now()));
-      for (const r of due) await tell(`Aviso: ${r.text}`);
+      for (const r of due) await tell(text.reminderDue(r.text));
     },
     async function downloads() {
       if (!qbit) return;
@@ -32,26 +34,26 @@ export function createJobs({ config, store, qbit, say, audit, fetchFn, now = Dat
       }
       if (config.plex.url && config.plex.token) await plexRefresh(config.plex, fetchFn);
       store.set('downloaded', [...known, ...fresh.map((t) => t.hash)].slice(-500));
-      for (const t of fresh) await tell(`Descarga terminada: ${t.name}`);
+      for (const t of fresh) await tell(text.downloadDone(t.name));
     },
     async function uptimeKuma() {
       const kuma = config.uptimeKuma;
       if (!kuma.url || !kuma.apiKey) return;
       const all = await monitors(kuma, fetchFn);
       const before = store.get('kumaDown', []);
-      // Pendiente o en mantenimiento no cambia nada: solo caída y recuperación.
+      // Pending or in maintenance changes nothing: only going down and recovering.
       const down = [...new Set(all.filter((m) => m.state === 0 || (m.state !== 1 && before.includes(m.name))).map((m) => m.name))];
       if (down.join('\n') === before.join('\n')) return;
       store.set('kumaDown', down);
-      for (const name of down.filter((n) => !before.includes(n))) await tell(`${name} está caído.`);
-      for (const name of before.filter((n) => all.some((m) => m.name === n && m.state === 1))) await tell(`${name} vuelve a funcionar.`);
+      for (const name of down.filter((n) => !before.includes(n))) await tell(text.isDown(name));
+      for (const name of before.filter((n) => all.some((m) => m.name === n && m.state === 1))) await tell(text.isBack(name));
     },
     async function vaultisse() {
       if (!config.vaultisse.url) return;
       if (await isUp(config.vaultisse.url, fetchFn)) {
-        if (failures >= 3) await tell('Vaultisse vuelve a funcionar.');
+        if (failures >= 3) await tell(text.isBack('Vaultisse'));
         failures = 0;
-      } else if (++failures === 3) await tell('Vaultisse está caído.');
+      } else if (++failures === 3) await tell(text.isDown('Vaultisse'));
     },
   ];
 

@@ -1,5 +1,6 @@
 import { request } from '../http.js';
 import { notifyConfirmation } from '../notify.js';
+import { messages } from '../i18n.js';
 
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
 const PARAM = /\{\{(\w+)\}\}/g;
@@ -15,7 +16,7 @@ function parseObject(json, label) {
   return value;
 }
 
-/** Valida GENERIC_APIS. El usuario fija la URL; el modelo solo rellena parámetros. */
+/** Validates GENERIC_APIS. The user fixes the URL; the model only fills in parameters. */
 export function parseApis(json) {
   const apis = JSON.parse(json || '[]');
   if (!Array.isArray(apis)) throw new Error('GENERIC_APIS: must be a JSON list');
@@ -53,6 +54,7 @@ const fill = (value, args) => {
 export function genericTools(config, { fetchFn, confirmations }) {
   const secrets = parseSecrets(config.generic.secrets);
   const tokens = parseTokens(config.generic.tokens);
+  const say = messages(config.speech?.language);
   return parseApis(config.generic.apis).map((api) => ({
     name: `api_${api.name}`,
     description: api.description,
@@ -60,10 +62,10 @@ export function genericTools(config, { fetchFn, confirmations }) {
     parameters: { type: 'object', properties: Object.fromEntries(api.params.map((p) => [p, { type: 'string' }])), required: api.params },
     async run(input) {
       const args = Object.fromEntries(api.params.map((p) => [p, String(input[p] ?? '')]));
-      if (Object.values(args).some((v) => !v || v === '.' || v === '..')) return 'Faltan parámetros o no son válidos.';
-      // El token solo viaja al servidor para el que se guardó.
+      if (Object.values(args).some((v) => !v || v === '.' || v === '..')) return say.badParameters;
+      // The token only travels to the server it was saved for.
       const saved = Object.hasOwn(tokens, api.name) ? tokens[api.name] : undefined;
-      if (api.auth !== 'none' && saved?.origin !== originOf(api.url)) return { final: `Falta el token de ${api.name}: vuelve a escribirlo en la web.` };
+      if (api.auth !== 'none' && saved?.origin !== originOf(api.url)) return { final: say.missingToken(api.name) };
       const url = api.url.replace(PARAM, (_, key) => encodeURIComponent(args[key]));
       const headers = {
         ...Object.fromEntries(Object.entries(api.headers).map(([k, v]) =>
@@ -72,20 +74,20 @@ export function genericTools(config, { fetchFn, confirmations }) {
       };
       const body = api.body === undefined ? undefined : JSON.stringify(fill(api.body, args));
       const send = async () => {
-        // Sin redirecciones: las cabeceras con claves no deben acabar en otro servidor.
+        // No redirects: headers with keys must not end up on another server.
         const res = await request(url, {
           method: api.method, body, redirect: 'error',
           headers: { ...(body && { 'Content-Type': 'application/json' }), ...headers },
         }, fetchFn);
-        return (await res.text()).slice(0, 2000) || 'Hecho.';
+        return (await res.text()).slice(0, 2000) || say.apiDone;
       };
       if (!api.confirm) return send();
 
       const phoneOnly = api.method === 'DELETE';
       const pending = confirmations.create(`${api.name}: ${api.method} ${url}${body ? `\n${body}` : ''}`.slice(0, 1500), send, { phoneOnly });
       const sent = await notifyConfirmation(config, pending, fetchFn).catch(() => false);
-      if (phoneOnly && !sent) { confirmations.pending = null; return { final: 'Los borrados solo se confirman en el móvil: faltan ntfy y PUBLIC_URL.' }; }
-      return { final: phoneOnly ? `Pendiente: ${api.name}. Confírmalo en el móvil.` : `¿Ejecuto ${api.name}${Object.values(args).length ? ` (${Object.values(args).join(', ')})` : ''}? Di "confirmo" o "cancela".` };
+      if (phoneOnly && !sent) { confirmations.pending = null; return { final: say.deleteNeedsPhone }; }
+      return { final: phoneOnly ? say.apiPendingPhone(api.name) : say.askApi(api.name, Object.values(args).join(', ')) };
     },
   }));
 }
