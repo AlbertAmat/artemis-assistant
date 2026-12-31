@@ -42,7 +42,7 @@ export function createAlarms({ store, timeZone, language, ring, tell, now = Date
           if (item.kind === 'timer' || item.kind === 'alarm') {
             ringing = { text, speaker: item.speaker, left: RINGS, next: 0 };
             await tell(text, { speak: false });
-          } else await tell(text, { speaker: item.speaker });
+          } else await tell(text, { speaker: item.speaker, user: item.user });
         }
       }
       if (ringing && now() >= ringing.next) {

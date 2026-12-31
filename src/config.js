@@ -38,6 +38,7 @@ export function loadConfig(env = process.env) {
       shoppingList: env.NEXTCLOUD_SHOPPING_LIST, todoList: env.NEXTCLOUD_TODO_LIST,
       musicFolder: env.NEXTCLOUD_MUSIC_FOLDER,
     },
+    google: { clientId: env.GOOGLE_CLIENT_ID?.trim(), clientSecret: env.GOOGLE_CLIENT_SECRET?.trim() },
     spotify: { clientId: env.SPOTIFY_CLIENT_ID?.trim(), device: env.SPOTIFY_DEVICE },
     ntfy: { url: env.NTFY_URL, topic: env.NTFY_TOPIC, token: env.NTFY_TOKEN },
     vaultisse: { url: env.VAULTISSE_URL, statsUrl: env.VAULTISSE_STATS_URL, token: env.VAULTISSE_STATS_TOKEN },

@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { restrict, modeFor, cleanAccess, INTEGRATIONS, modeOf, PERSONAL } from './access.js';
 import { readSealed, writeSealed } from './files.js';
 import { loadConfig } from './config.js';
 import { LANGUAGES, VOICES } from './voice/voices.js';
@@ -11,7 +12,7 @@ export const FIELDS = [
   'UPTIMEKUMA_URL', 'UPTIMEKUMA_API_KEY', 'HOMEASSISTANT_URL', 'HOMEASSISTANT_TOKEN', 'GENERIC_APIS', 'GENERIC_SECRETS',
   'LANGUAGE_CODE', 'PIPER_VOICE',
   'QBIT_URL', 'QBIT_USER', 'QBIT_PASSWORD', 'NEXTCLOUD_URL', 'NEXTCLOUD_USER',
-  'NEXTCLOUD_APP_PASSWORD', 'NEXTCLOUD_CALENDAR', 'NEXTCLOUD_SHOPPING_LIST', 'NEXTCLOUD_TODO_LIST', 'NEXTCLOUD_MUSIC_FOLDER', 'SPOTIFY_CLIENT_ID', 'SPOTIFY_DEVICE', 'NTFY_URL', 'NTFY_TOPIC', 'NTFY_TOKEN', 'VAULTISSE_URL', 'VAULTISSE_STATS_URL', 'VAULTISSE_STATS_TOKEN',
+  'NEXTCLOUD_APP_PASSWORD', 'NEXTCLOUD_CALENDAR', 'NEXTCLOUD_SHOPPING_LIST', 'NEXTCLOUD_TODO_LIST', 'NEXTCLOUD_MUSIC_FOLDER', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'SPOTIFY_CLIENT_ID', 'SPOTIFY_DEVICE', 'NTFY_URL', 'NTFY_TOPIC', 'NTFY_TOKEN', 'VAULTISSE_URL', 'VAULTISSE_STATS_URL', 'VAULTISSE_STATS_TOKEN',
   'ECHO_ADDRESS', 'ECHO_NAME', 'ECHO_PERSON', ...[2, 3, 4, 5, 6].flatMap((n) => [`SPEAKER_${n}_NAME`, `SPEAKER_${n}_ADDRESS`, `SPEAKER_${n}_PERSON`]), 'WHISPER_ADDRESS', 'PIPER_ADDRESS', 'VAD_THRESHOLD',
   'MAIL_HOST', 'MAIL_IMAP_PORT', 'MAIL_SMTP_PORT', 'MAIL_USER', 'MAIL_PASSWORD', 'MAIL_SELF_SIGNED', 'MAIL_CODES',
   'UNRAID_URL', 'UNRAID_API_KEY', 'UPS_ADDRESS', 'NEWS_FEEDS', 'HEARTBEAT_TOKEN', 'WAKE_WORD',
@@ -40,40 +41,95 @@ export function createSettings(env = process.env, file = env.CONFIG_FILE, vault)
   const slug = (name) => String(name ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
 
   const userList = () => JSON.parse(saved.USERS || '[]');
-  /** A user's own accounts. The ones in Integrations are never handed to a user. */
-  const personal = (user) => ({
-    ...values(), MAIL_USER: user.mailUser, MAIL_PASSWORD: user.mailPassword, NEXTCLOUD_USER: user.ncUser, NEXTCLOUD_APP_PASSWORD: user.ncPassword,
-    NEXTCLOUD_CALENDAR: user.calendar, NEXTCLOUD_TODO_LIST: user.todoList,
-  });
+  const writeUsers = (list) => write({ ...saved, USERS: JSON.stringify(list) });
+  const access = () => JSON.parse(saved.ACCESS || '{}');
+  /** The administrator's own user is never limited. */
+  const rulesFor = (id) => {
+    const rules = access();
+    if (!userList().find((u) => u.id === id)?.owner) return rules;
+    return { modes: Object.fromEntries(Object.entries(rules.modes ?? {}).filter(([, mode]) => mode !== 'off')) };
+  };
+  /** What a user's assistant is configured with: the household services they may use, plus their accounts. */
+  const personal = (user) => {
+    const rules = rulesFor(user.id), out = restrict(values(), rules, user.id);
+    const mode = (id) => modeFor(rules, user.id, id);
+    // Their own phone, always: never the household's.
+    out.NTFY_TOPIC = user.ntfyTopic;
+    if (mode('mail') === 'own') {
+      Object.assign(out, { MAIL_USER: user.mailUser, MAIL_PASSWORD: user.mailPassword, MAIL_CODES: user.mailCodes,
+        ...(user.mailHost && { MAIL_HOST: user.mailHost, MAIL_IMAP_PORT: user.mailImapPort || '993', MAIL_SMTP_PORT: user.mailSmtpPort || '465', MAIL_SELF_SIGNED: '' }) });
+    }
+    if (mode('nextcloud') === 'own') {
+      Object.assign(out, { NEXTCLOUD_USER: user.ncUser, NEXTCLOUD_APP_PASSWORD: user.ncPassword, NEXTCLOUD_CALENDAR: user.calendar, NEXTCLOUD_TODO_LIST: user.todoList });
+    } else out.NEXTCLOUD_TODO_LIST = ''; // a shared account does not share to-dos
+    return out;
+  };
+  const found = (id) => {
+    const user = userList().find((u) => u.id === id);
+    if (!user) throw new Error('That user no longer exists');
+    return user;
+  };
+  const replace = (user) => writeUsers(userList().map((u) => (u.id === user.id ? user : u)));
 
   return {
     config: () => loadConfig(values()),
     configFor: (user) => loadConfig(personal(user)),
+    /** A speaker where nobody has signed in. */
+    guestConfig: () => loadConfig(restrict(values(), access(), 'guest')),
+    access,
+    modeFor: (who, id) => modeFor(rulesFor(who), who, id),
+    accessView: () => ({
+      integrations: INTEGRATIONS.filter((e) => e.keys.some((key) => values()[key])).map(({ id, name }) => ({ id, name, personal: PERSONAL.includes(id), mode: modeOf(access(), id) })),
+      blocked: access().blocked ?? {},
+    }),
+    saveAccess(input) {
+      // What is not shown now (not configured yet) keeps its mode.
+      const next = cleanAccess({ modes: { ...access().modes, ...input?.modes }, blocked: input?.blocked }, userList().map((u) => u.id));
+      write({ ...saved, ACCESS: JSON.stringify(next) });
+    },
     userList,
-    users: () => userList().map(({ mailPassword, ncPassword, ...user }) => ({ ...user, hasMailPassword: Boolean(mailPassword), hasNcPassword: Boolean(ncPassword) })),
-    saveUser(input) {
+    /** What the administrator sees of the others: who they are, nothing of theirs. */
+    users: () => userList().map(({ id, name, owner }) => ({ id, name, owner: Boolean(owner) })),
+    /** Adds or renames a user. login is the hash of a new or reset password; ownerName is the administrator. */
+    saveUser({ id, name: wanted, login }, ownerName = '') {
       const list = userList();
-      const text = (key) => String(input?.[key] ?? '').trim().slice(0, 200);
-      const old = list.find((u) => u.id === input?.id);
-      if (input?.id && !old) throw new Error('That user no longer exists');
-      const user = {
-        id: old?.id ?? randomBytes(6).toString('hex'), name: text('name').slice(0, 30), pattern: text('pattern'),
-        mailUser: text('mailUser'), ncUser: text('ncUser'), calendar: text('calendar'), todoList: text('todoList'),
-        // Empty keeps the saved password, but only for the same account.
-        mailPassword: String(input?.mailPassword || '') || (old?.mailUser === text('mailUser') ? old.mailPassword : ''),
-        ncPassword: String(input?.ncPassword || '') || (old?.ncUser === text('ncUser') ? old.ncPassword : ''),
-      };
-      const others = list.filter((u) => u.id !== user.id);
-      if (!/^[\p{L}][\p{L} '-]*$/u.test(user.name)) throw new Error('Enter a name, letters only');
-      if (others.some((u) => u.name.toLowerCase() === user.name.toLowerCase())) throw new Error('There is already a user with that name');
-      if (user.pattern && !/^[UD]{4,12}$/.test(user.pattern)) throw new Error('A pattern has 4 to 12 presses');
-      // One ending inside another would sign in the wrong person.
-      const clash = user.pattern && others.find((u) => u.pattern && (u.pattern.includes(user.pattern) || user.pattern.includes(u.pattern)));
-      if (clash) throw new Error(`That pattern is too close to the one of ${clash.name}`);
-      write({ ...saved, USERS: JSON.stringify(old ? list.map((u) => (u.id === user.id ? user : u)) : [...list, user]) });
+      const old = id ? found(id) : null;
+      const name = String(wanted ?? '').trim().slice(0, 30);
+      if (!/^[\p{L}][\p{L} '-]*$/u.test(name)) throw new Error('Enter a name, letters only');
+      if (list.some((u) => u.id !== old?.id && u.name.toLowerCase() === name.toLowerCase())) throw new Error('There is already a user with that name');
+      const owns = Boolean(ownerName) && name.toLowerCase() === ownerName.toLowerCase();
+      // Only a new user can be the administrator, so renaming never opens somebody else's things to them.
+      if (old && owns !== Boolean(old.owner)) throw new Error('That name is the administrator\'s');
+      const user = old ? { ...old, name } : { id: randomBytes(6).toString('hex'), name, ...(owns && { owner: true }) };
+      // A reset disconnects their accounts, so whoever reset it cannot read them.
+      if (login && !user.owner) Object.assign(user, { login }, old && { mailPassword: '', ncPassword: '' });
+      writeUsers(old ? list.map((u) => (u.id === user.id ? user : u)) : [...list, user]);
       return user.id;
     },
-    deleteUser(id) { write({ ...saved, USERS: JSON.stringify(userList().filter((u) => u.id !== id)) }); },
+    profile(id) {
+      const { login, mailPassword, ncPassword, ...user } = found(id);
+      return { ...user, hasMailPassword: Boolean(mailPassword), hasNcPassword: Boolean(ncPassword) };
+    },
+    /** What each user sets up for themselves. */
+    saveProfile(id, input) {
+      const old = found(id);
+      const text = (key) => String(input?.[key] ?? '').trim().slice(0, 200);
+      const user = { ...old };
+      for (const key of ['pattern', 'mailUser', 'mailHost', 'mailImapPort', 'mailSmtpPort', 'mailCodes', 'ncUser', 'calendar', 'todoList', 'ntfyTopic']) user[key] = text(key);
+      // Empty keeps the saved password, but only for the same account and server.
+      user.mailPassword = String(input?.mailPassword || '') || (old.mailUser === user.mailUser && (old.mailHost ?? '') === user.mailHost ? old.mailPassword : '');
+      user.ncPassword = String(input?.ncPassword || '') || (old.ncUser === user.ncUser ? old.ncPassword : '');
+      if (user.pattern && !/^[UD]{4,12}$/.test(user.pattern)) throw new Error('A pattern has 4 to 12 presses');
+      // One ending inside another would sign in the wrong person.
+      if (user.pattern && userList().some((u) => u.id !== id && u.pattern && (u.pattern.includes(user.pattern) || user.pattern.includes(u.pattern)))) {
+        throw new Error('That pattern is too close to another one');
+      }
+      if (user.mailHost && !/^[\w.-]+$/.test(user.mailHost)) throw new Error('The mail server is just a name or an address');
+      replace(user);
+    },
+    setPassword(id, login) { replace({ ...found(id), login }); },
+    deleteUser(id) { writeUsers(userList().filter((u) => u.id !== id)); },
+
     /** Secrets never leave the server: only whether they exist is reported. */
     view: () => FIELDS.map((key) => ({
       key, secret: isSecret(key), set: Boolean(values()[key]), value: isSecret(key) ? '' : values()[key] ?? '',

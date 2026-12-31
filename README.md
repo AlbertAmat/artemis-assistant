@@ -281,19 +281,42 @@ Add up to six speakers in **Voice** and give each the name of its room. Music, v
 
 Not tried on real speakers yet. If a speaker cannot open its microphone by itself, answer with the wake word within a minute.
 
+## Gmail
+
+Use it as an ordinary mail server: server `imap.gmail.com`, IMAP port 993, SMTP port 465 and an [app password](https://myaccount.google.com/apppasswords) (it needs 2-step verification). Sending goes to `smtp.gmail.com` by itself. Not tried with a real Gmail account.
+
+## Google Calendar and Tasks
+
+1. In [console.cloud.google.com](https://console.cloud.google.com) create a project and enable the **Google Calendar API** and the **Google Tasks API**.
+2. Set up the consent screen as *External* and **publish it ("In production")**: while in "Testing", Google ends the session every 7 days.
+3. Create an OAuth client of type **Desktop app**, and paste its Client ID and secret in **Integrations → Google**.
+4. Press **Connect account** and allow access. Google warns that the app is not verified, because it is your own. The page it ends on does not load: paste its whole address back.
+
+Calendar phrases then use your main Google calendar instead of Nextcloud's, and your to-do list is your default Google Tasks list (removing ticks the task). The shopping list stays the household's. Each user can connect their own account in **My account**. Not tried with a real Google account.
+
 ## Users
 
-Add people in **Voice → Users**. A speaker uses the things of whoever signed in there, else of its default user, else the shared ones.
+The administrator (the first account) adds people in **Voice → Users** with a first password; nobody can sign up by themselves. Each one signs in to the web and sets up their own things in **My account**: mail (of any provider), Nextcloud, Google, Spotify, ntfy topic, button pattern and password. To have your own as administrator, add a user with your own username.
 
-- **By voice:** "I am Albert". Anyone can say it.
-- **By buttons:** a pattern of 4 to 12 short volume presses, for speakers that report them (TECHO5 does, from its code; not tried on a device). The volume is put back afterwards.
-- A session stays on that speaker until somebody says "log out".
+Under the users, **Who can use what** sets each integration once they are configured:
 
-| Each user's own | Shared by the household |
-|---|---|
-| To-do list, notes, reminders, mail, calendar, contacts, files, Spotify | Shopping list, timers, alarms, smart home, server services |
+- **Mail, Nextcloud, Google, Spotify:** each user their own account (default), one household account for all, or off. With a household mail account everybody reads the same inbox; sharing Nextcloud or Google does not share to-dos; a household Spotify account plays in one place at a time.
+- **Home and server services:** on or off.
+- **Per person:** untick anyone who must not use one, for example to keep the children away from Home Assistant. "Nobody signed in" is a speaker without a user: untick it too, or logging out gets around the rule. The administrator is never limited.
 
-Servers are set once in **Integrations**; each user adds their own username and password in their card, and nothing personal is inherited from Integrations. What you do put in Integrations can be used by anyone who has not signed in. For Spotify, add each person to your developer app. This keeps a family's things apart; it is not strong security, and the owner of the web page can read the activity log.
+| | Administrator | Other users |
+|---|---|---|
+| Set up speakers, voice, household services, custom APIs | Yes | No |
+| Use household services and custom APIs | Yes | Unless turned off |
+| Chat and dashboard with their own lists, notes and reminders | Yes | Yes |
+| Activity | Shared and their own | Their own, and what was said on the speakers without signing in |
+
+On a speaker, you are whoever signed in there, else its default user, else nobody (shared things only):
+
+- **By voice:** "I am Albert", and "log out" to end it. Anyone can say it.
+- **By buttons:** a pattern of 4 to 12 short volume presses, for speakers that report them (TECHO5 does, from its code; not tried on a device).
+
+Shopping list, timers, alarms, smart home and server services are the household's. Household mail and calendar (in **Integrations**) are handed to a user only if you share them. Resetting somebody's password disconnects their accounts. This keeps a family's things apart, but it does not protect them from whoever runs the server, and on a speaker anyone can claim a name. Use HTTPS (a reverse proxy) if people type their passwords over a network you do not trust.
 
 ## Phone calls (optional)
 

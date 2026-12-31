@@ -30,7 +30,7 @@ export function mailTools(config, { fetchFn, confirmations, now = Date.now }) {
 
   /** Runs a read-only task on the inbox. */
   async function inbox(task) {
-    const client = new ImapFlow({ host: mail.host, port: mail.imapPort, secure: false, doSTARTTLS: true, auth, tls, logger: false });
+    const client = new ImapFlow({ host: mail.host, port: mail.imapPort, ...(mail.imapPort === 993 ? { secure: true } : { secure: false, doSTARTTLS: true }), auth, tls, logger: false });
     await client.connect();
     try {
       const lock = await client.getMailboxLock('INBOX', { readOnly: true });
@@ -75,7 +75,7 @@ export function mailTools(config, { fetchFn, confirmations, now = Date.now }) {
       async run({ to, subject, body }) {
         if (!/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(to)) return say.badAddress;
         const pending = confirmations.create(say.mailSummary(to, subject, body).slice(0, 1500), async () => {
-          const transport = nodemailer.createTransport({ host: mail.host, port: mail.smtpPort, secure: false, requireTLS: true, auth, tls });
+          const transport = nodemailer.createTransport({ host: mail.host.replace(/^imap\./, 'smtp.'), port: mail.smtpPort, ...(mail.smtpPort === 465 ? { secure: true } : { secure: false, requireTLS: true }), auth, tls });
           await transport.sendMail({ from: mail.user, to, subject, text: body });
         }, { phoneOnly: true });
         const sent = await notifyConfirmation(config, pending, fetchFn).catch(() => false);

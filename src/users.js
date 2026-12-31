@@ -8,7 +8,7 @@ import { roomKey } from './voice/house.js';
 const PRESS_GAP = 4000;
 const SYMBOLS = { volume_up_press: 'U', volume_down_press: 'D' };
 /** Kept apart for each user; everything else in the state is shared. */
-const PERSONAL = new Set(['list_todo', 'list_todo_synced', 'notes', 'spotify']);
+const PERSONAL = new Set(['list_todo', 'list_todo_synced', 'notes', 'spotify', 'google']);
 
 export const userStore = (store, id) => {
   const key = (name) => (PERSONAL.has(name) ? `u:${id}:${name}` : name);
@@ -30,7 +30,7 @@ export function createPeople({ users, rooms, store, language, audit, now = Date.
   const current = (room) => byId(store.get('sessions', {})[room]) ?? byId(rooms.find((r) => r.id === room)?.person) ?? null;
   const open = (room, user) => {
     store.set('sessions', { ...store.get('sessions', {}), [room]: user.id });
-    audit?.add({ source: 'session', text: `${user.name} on ${room === 'web' ? 'web chat' : `speaker ${room}`}` });
+    audit?.add({ source: 'session', user: user.id, text: `${user.name} on ${room === 'web' ? 'web chat' : `speaker ${room}`}` });
     return say.greetUser(user.name);
   };
 

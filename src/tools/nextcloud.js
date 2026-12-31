@@ -37,6 +37,7 @@ export function nextcloudTools({ nextcloud: nc, speech }, { fetchFn }) {
     {
       name: 'list_events',
       description: 'Lists the events between two dates (times in UTC)',
+      untrusted: true, // invitations are written by others
       parameters: { type: 'object', properties: { start: date, end: date }, required: ['start', 'end'] },
       async run({ start, end }) {
         const range = `start="${stamp(parseDate(start))}" end="${stamp(parseDate(end))}"`;

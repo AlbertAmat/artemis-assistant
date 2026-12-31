@@ -20,10 +20,14 @@ export function completed(ics, date) {
   return lines.join('\r\n');
 }
 
-export function createLists({ nextcloud: nc = {}, speech }, { store, fetchFn }) {
+export function createLists({ nextcloud: nc = {}, speech }, { store, fetchFn, google }) {
   const say = messages(speech?.language);
   const names = { list_shopping: nc.shoppingList, list_todo: nc.todoList };
-  const synced = (key) => Boolean(nc.url && nc.user && nc.password && names[key]);
+  /** A connected Google account holds the to-do list. */
+  const onGoogle = (key) => key === 'list_todo' && Boolean(google?.connected());
+  const synced = (key) => onGoogle(key) || Boolean(nc.url && nc.user && nc.password && names[key]);
+  /** Where the list is kept now, to know when the local one has to be uploaded. */
+  const place = (key) => (onGoogle(key) ? 'google' : names[key]);
   const headers = () => ({ Authorization: `Basic ${Buffer.from(`${nc.user}:${nc.password}`).toString('base64')}` });
   const dav = (url, method, extra = {}, body) => request(url, {
     method, redirect: 'error', signal: AbortSignal.timeout(15000), headers: { ...headers(), ...extra }, ...(body && { body }),
@@ -46,6 +50,7 @@ export function createLists({ nextcloud: nc = {}, speech }, { store, fetchFn }) 
   }
 
   async function open(key) {
+    if (onGoogle(key)) return google.tasks();
     const res = await dav(await address(key), 'REPORT', { Depth: '1', 'Content-Type': 'application/xml' },
       '<c:calendar-query xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:prop><d:getetag/><c:calendar-data/></d:prop>'
       + '<c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="VTODO"/></c:comp-filter></c:filter></c:calendar-query>');
@@ -55,6 +60,7 @@ export function createLists({ nextcloud: nc = {}, speech }, { store, fetchFn }) 
   }
 
   async function create(key, summary) {
+    if (onGoogle(key)) return google.addTask(summary);
     const uid = randomUUID();
     const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//assistant//EN', 'BEGIN:VTODO', `UID:${uid}`,
       `DTSTAMP:${stamp(new Date())}`, `SUMMARY:${escape(summary)}`, 'STATUS:NEEDS-ACTION', 'END:VTODO', 'END:VCALENDAR', ''].join('\r\n');
@@ -68,11 +74,11 @@ export function createLists({ nextcloud: nc = {}, speech }, { store, fetchFn }) 
     if (!synced(key)) return local(key);
     let tasks = await open(key);
     // The first time, what was already on the local list is uploaded, so nothing is lost.
-    if (store.get(`${key}_synced`) !== names[key]) {
+    if (store.get(`${key}_synced`) !== place(key)) {
       const there = new Set(tasks.map((t) => flat(t.summary)));
       const missing = local(key).filter((i) => !there.has(flat(i)));
       for (const item of missing) await create(key, item);
-      store.set(`${key}_synced`, names[key]);
+      store.set(`${key}_synced`, place(key));
       if (missing.length) tasks = await open(key);
     }
     return keep(key, tasks.map((t) => t.summary));
@@ -88,7 +94,9 @@ export function createLists({ nextcloud: nc = {}, speech }, { store, fetchFn }) 
     },
     /** Takes off exactly these: ticked in Nextcloud, never erased there. */
     async remove(key, gone) {
-      if (synced(key)) {
+      if (onGoogle(key)) {
+        for (const task of (await open(key)).filter((t) => gone.includes(t.summary))) await google.completeTask(task.id);
+      } else if (synced(key)) {
         const base = await address(key);
         for (const task of (await open(key)).filter((t) => gone.includes(t.summary))) {
           await dav(new URL(task.href, base).href, 'PUT',

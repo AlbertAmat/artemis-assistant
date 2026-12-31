@@ -83,6 +83,29 @@
   #tourButtons { display: flex; gap: .5rem; justify-content: flex-end; }
   #tourButtons button:first-child { margin-right: auto; }
   #tourButtons button:disabled { opacity: .4; cursor: default; }
+  #account { max-width: 40rem; }
+  #account .card { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; align-content: start; break-inside: avoid; margin-bottom: .9rem; }
+  #account header { display: flex; align-items: center; justify-content: flex-start; gap: .7rem; margin: 0; }
+  #account header h3 { font-size: .95rem; }
+  #account header p { font-size: .8rem; }
+  #account .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: .75rem; }
+  #account .check { display: flex; align-items: center; gap: .5rem; }
+  #account .check input { width: auto; }
+  #account .badge { justify-self: start; }
+  #account a { color: #a9a0ff; }
+  #account .more summary { display: list-item; padding: 0; min-height: 0; cursor: pointer; font-size: .85rem; color: var(--muted); }
+  #account .more[open] { display: grid; gap: .75rem; }
+  #account .more[open] > summary { margin-bottom: .2rem; }
+  .presses { display: flex; flex-wrap: wrap; gap: .3rem; align-items: center; min-height: 2.4rem; padding: .35rem .6rem; background: var(--field); border: 1px solid var(--line); border-radius: 10px; }
+  .presses span { display: grid; place-items: center; width: 1.6rem; height: 1.6rem; border-radius: 7px; background: #7c6cff33; font-weight: 700; }
+  .presses em { font-size: .82rem; font-style: normal; }
+  #access .card { display: grid; gap: .7rem; margin-top: .9rem; }
+  #access .rule { display: grid; grid-template-columns: 9rem minmax(0, 17rem) minmax(0, 1fr); gap: .8rem; align-items: center; padding-top: .6rem; border-top: 1px solid var(--line); }
+  #access .who { display: flex; flex-wrap: wrap; gap: .3rem .9rem; }
+  #access .who label { display: flex; align-items: center; gap: .35rem; }
+  #access .who input { width: auto; }
+  #access button { justify-self: start; }
+  @media (max-width: 760px) { #access .rule { grid-template-columns: minmax(0, 1fr); gap: .35rem; } }
   details .body { display: grid; gap: .8rem; padding: 0 1.1rem 1.1rem; }
   .badge { flex: none; align-self: start; font-size: .72rem; padding: .1rem .55rem; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
   .badge.ok { color: var(--ok); border-color: #3ddc9755; background: #3ddc9714; }
@@ -184,6 +207,7 @@
     <button type="button" data-tab="integrationsPane">Integrations</button>
     <button type="button" data-tab="voicePane">Voice</button>
     <button type="button" data-tab="activityPane">Activity</button>
+    <button type="button" data-tab="accountPane">My account</button>
     <button type="button" id="logout">Sign out</button>
   </nav>
   <main>
@@ -235,8 +259,9 @@
           <button type="button" class="ghost" id="sip">Send SIP account to speaker</button>
         </div>
         <div class="grid" id="voice"></div>
-        <header style="margin-top:1.5rem"><div><h2>Users</h2><p class="muted">Say "I am …" or press the pattern on a speaker; "log out" ends it.</p></div><button type="button" class="ghost" id="addUser">Add user</button></header>
+        <header style="margin-top:1.5rem"><div><h2>Users</h2><p class="muted">Each one gets a web account and sets up their own things in My account.</p></div><button type="button" class="ghost" id="addUser">Add user</button></header>
         <div class="grid" id="users"></div>
+        <div id="access"></div>
       </section>
 
       <div class="savebar" id="savebar" hidden>
@@ -244,6 +269,11 @@
         <pre id="status" role="status"></pre>
       </div>
     </form>
+
+    <section class="pane" id="accountPane" hidden>
+      <header><div><h2>My account</h2><p class="muted" id="accountName"></p></div></header>
+      <div id="account"></div>
+    </section>
 
     <section class="pane" id="activityPane" hidden>
       <header><h2>Activity</h2><button type="button" class="ghost" id="reload">Refresh</button></header>

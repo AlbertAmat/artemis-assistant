@@ -1,6 +1,6 @@
 import { startDashboard } from './dashboard.js';
 import { startTour } from './tour.js';
-import { loadUsers, newUser } from './users.js';
+import { loadUsers, newUser, loadAccount } from './users.js';
 
 export const $ = (id) => document.getElementById(id);
 export const el = (tag, props = {}, ...children) => {
@@ -31,6 +31,7 @@ const CARDS = {
     ['Uptime Kuma', 'Monitors and outage alerts', [['UPTIMEKUMA_URL', 'URL'], ['UPTIMEKUMA_API_KEY', 'API key']]],
     ['Home Assistant', 'Lights, plugs and sensors', [['HOMEASSISTANT_URL', 'URL'], ['HOMEASSISTANT_TOKEN', 'Long-lived access token']]],
     ['Nextcloud', 'Calendar, contacts and files', [['NEXTCLOUD_URL', 'URL'], ['NEXTCLOUD_USER', 'Username'], ['NEXTCLOUD_APP_PASSWORD', 'App password'], ['NEXTCLOUD_CALENDAR', 'Calendar', 'personal'], ['NEXTCLOUD_SHOPPING_LIST', 'Task list for shopping (optional)', 'Compra'], ['NEXTCLOUD_TODO_LIST', 'Task list for to-dos (optional)', 'Tareas'], ['NEXTCLOUD_MUSIC_FOLDER', 'Folder for downloaded songs (optional)', 'Music']]],
+    ['Google', 'Calendar and Tasks', [['GOOGLE_CLIENT_ID', 'Client ID of your Google Cloud app (Desktop app)'], ['GOOGLE_CLIENT_SECRET', 'Client secret']]],
     ['Spotify', 'Play by voice (needs Premium)', [['SPOTIFY_CLIENT_ID', 'Client ID of your Spotify app'], ['SPOTIFY_DEVICE', 'Speaker name in Spotify', 'Kitchen']]],
     ['Mail', 'Read and send through IMAP/SMTP', [['MAIL_HOST', 'Host'], ['MAIL_IMAP_PORT', 'IMAP port', '1143'], ['MAIL_SMTP_PORT', 'SMTP port', '1025'], ['MAIL_USER', 'Username'], ['MAIL_PASSWORD', 'Password'], ['MAIL_SELF_SIGNED', 'Accept self-signed certificate (true/false)', 'false'], ['MAIL_CODES', 'Say verification codes aloud (true/false)', 'false']]],
     ['ntfy', 'Phone notifications and confirmations', [['NTFY_URL', 'URL'], ['NTFY_TOPIC', 'Topic'], ['NTFY_TOKEN', 'Token']]],
@@ -112,7 +113,14 @@ function field(f, label, example = '') {
 
 let catalog = [];
 
+let me = { admin: true };
+
+/** Only the administrator has settings to load; everybody has their account. */
 async function load() {
+  me = await request('/api/me');
+  for (const id of ['integrationsPane', 'voicePane']) document.querySelector(`[data-tab=${id}]`).hidden = !me.admin;
+  await loadAccount(me, load);
+  if (!me.admin) return;
   // Self-hosted services describe their own cards.
   catalog = await request('/api/services');
   for (const s of catalog) REQUIRED[s.name] = s.required;
@@ -146,36 +154,42 @@ async function load() {
     const all = id === 'integrations' ? [...cards, ...services, ...(rest.length ? [['Other', 'More settings', rest]] : [])] : cards;
     $(id).replaceChildren(...all.map(card));
   }
-  await spotifyLogin();
+  for (const service of ['Google', 'Spotify']) await accountLogin(service);
   filterCards();
   await loadApis();
   await loadUsers(load);
 }
 
-/** Allows the assistant into the Spotify account, from inside its card. */
-async function spotifyLogin() {
-  const card = document.querySelector('[data-name=Spotify]');
+const HOW = {
+  Google: 'In console.cloud.google.com enable the Calendar and Tasks APIs, publish the consent screen ("In production") and create an OAuth client of type "Desktop app". Paste its ID and secret here and save.',
+  Spotify: 'Create an app at developer.spotify.com with the redirect URI http://127.0.0.1:8787/spotify, paste its Client ID here and save.',
+};
+
+/** Allows the assistant into a Google or Spotify account, from inside its card. */
+async function accountLogin(name) {
+  const service = name.toLowerCase();
+  const card = document.querySelector(`[data-name=${name}]`);
   if (!card) return;
-  const { configured, connected } = await request('/api/spotify');
-  const message = el('p', { className: 'muted', textContent: connected ? 'Account connected.' : configured ? 'Not connected yet.' : 'Create an app at developer.spotify.com with the redirect URI http://127.0.0.1:8787/spotify, paste its Client ID here and save.' });
+  const { configured, connected } = await request(`/api/${service}`);
+  const message = el('p', { className: 'muted', textContent: connected ? 'Account connected.' : configured ? 'Not connected yet.' : HOW[name] });
   card.querySelector('.body').append(message);
   if (connected) return;
   card.dataset.added = false;
   Object.assign(card.querySelector('.badge'), { className: 'badge', textContent: 'Not set' });
   if (!configured) return;
   // No "name", so it is not sent with the settings.
-  const address = el('input', { type: 'text', placeholder: 'http://127.0.0.1:8787/spotify?code=…', autocomplete: 'off' });
-  const link = el('a', { target: '_blank', rel: 'noopener noreferrer', textContent: 'Open Spotify and allow access', hidden: true });
+  const address = el('input', { type: 'text', placeholder: `http://127.0.0.1:8787/${service}?code=…`, autocomplete: 'off' });
+  const link = el('a', { target: '_blank', rel: 'noopener noreferrer', textContent: `Open ${name} and allow access`, hidden: true });
   const connect = el('button', { type: 'button', textContent: 'Connect account' });
   const done = el('button', { type: 'button', textContent: 'Finish', hidden: true });
   const paste = el('label', { hidden: true }, 'Then the page will not load. That is expected: paste its whole address here', address);
   const run = async (fn) => { try { await fn(); } catch (err) { message.textContent = err.message; } };
   connect.onclick = () => run(async () => {
-    link.href = (await request('/api/spotify/start', {})).url;
+    link.href = (await request(`/api/${service}/start`, {})).url;
     link.hidden = paste.hidden = done.hidden = false;
     connect.hidden = true;
   });
-  done.onclick = () => run(async () => { await request('/api/spotify/finish', { address: address.value }); await load(); });
+  done.onclick = () => run(async () => { await request(`/api/${service}/finish`, { address: address.value }); await load(); });
   card.querySelector('.body').append(connect, link, paste, done);
 }
 
@@ -329,7 +343,7 @@ async function enter() {
   $('loginWrap').hidden = true;
   $('app').hidden = false;
   await startDashboard();
-  await startTour(load);
+  if (me.admin) await startTour(load);
 }
 
 async function start() {
