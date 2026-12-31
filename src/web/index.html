@@ -62,6 +62,17 @@
   .badge.bad { color: var(--bad); border-color: #ff6b7a55; background: #ff6b7a14; }
   .savebar { position: sticky; bottom: 0; margin-top: 1.2rem; display: flex; align-items: center; gap: .8rem; flex-wrap: wrap; padding: .8rem 0; background: var(--bg); }
 
+  #dashboard .card { display: grid; gap: .6rem; overflow-wrap: anywhere; }
+  #dashboard h3 { font-size: .98rem; }
+  #dashboard pre { max-height: 12rem; overflow-y: auto; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: .6rem; }
+  .row > span:first-child { margin-right: auto; }
+  .timer strong { font: 600 1.25rem ui-monospace, monospace; }
+  progress { width: 100%; height: .4rem; accent-color: var(--accent); }
+  button.small { flex: none; padding: .15rem .55rem; font-size: .8rem; }
+  .alert { display: grid; gap: .6rem; margin-bottom: .8rem; border-color: var(--accent); background: #7c6cff1c; }
+  .alert .row { justify-content: flex-start; }
+
   #log { list-style: none; padding: 0; margin: 0; display: grid; gap: .6rem; }
   #log li { overflow-wrap: anywhere; }
 
@@ -91,14 +102,21 @@
 <div id="app" hidden>
   <nav>
     <div class="brand"><span class="logo"></span>Assistant</div>
-    <button type="button" data-tab="chatPane" aria-selected="true">Chat</button>
+    <button type="button" data-tab="dashboardPane" aria-selected="true">Dashboard</button>
+    <button type="button" data-tab="chatPane">Chat</button>
     <button type="button" data-tab="integrationsPane">Integrations</button>
     <button type="button" data-tab="voicePane">Voice</button>
     <button type="button" data-tab="activityPane">Activity</button>
     <button type="button" id="logout">Sign out</button>
   </nav>
   <main>
-    <section class="pane" id="chatPane">
+    <section class="pane" id="dashboardPane">
+      <header><h2>Dashboard</h2><pre id="dashError" role="alert"></pre></header>
+      <div id="dashBanners"></div>
+      <div class="grid" id="dashboard"></div>
+    </section>
+
+    <section class="pane" id="chatPane" hidden>
       <header><h2>Chat</h2></header>
       <div class="card">
         <div id="messages" role="log" aria-live="polite"><p id="empty">Ask something to try your assistant.</p></div>
@@ -146,6 +164,6 @@
     </section>
   </main>
 </div>
-<script src="/app.js"></script>
+<script type="module" src="/app.js"></script>
 </body>
 </html>

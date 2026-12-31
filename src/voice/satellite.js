@@ -38,11 +38,24 @@ export function createSatellite(voice, key, hooks, { log = console, start = star
   }
 
   /** Synthesizes with Piper and returns the URL the speaker will download. */
-  async function speech(text) {
+  async function speech(text, { alarm = false } = {}) {
     const out = await exchange(voice.piper, 10200, [encode('synthesize', { text })], (e) => e.type === 'audio-stop');
     const chunks = out.filter((e) => e.type === 'audio-chunk');
     if (!chunks.length) throw new Error('Piper returned no audio');
-    return hooks.publish(wav(Buffer.concat(chunks.map((c) => c.payload)), { width: 2, channels: 1, rate: 22050, ...chunks[0].data }));
+    const format = { width: 2, channels: 1, rate: 22050, ...chunks[0].data };
+    const voiced = chunks.map((c) => c.payload);
+    if (alarm && format.width === 2 && format.channels === 1) voiced.unshift(beeps(format.rate));
+    return hooks.publish(wav(Buffer.concat(voiced), format));
+  }
+
+  /** Two short beeps in front of the voice, so an alarm sounds like one. */
+  function beeps(rate) {
+    const samples = Buffer.alloc(Math.round(rate * 0.8) * 2);
+    for (let i = 0; i < samples.length / 2; i++) {
+      const t = i / rate;
+      if (t % 0.25 < 0.15 && t < 0.5) samples.writeInt16LE(Math.round(12000 * Math.sin(2 * Math.PI * 880 * t)), i * 2);
+    }
+    return samples;
   }
 
   function fail(code, message = code) {
@@ -79,9 +92,10 @@ export function createSatellite(voice, key, hooks, { log = console, start = star
       send({ cmd: 'wake_word', id: api.wanted });
       status.active = [api.wanted];
     }
-    if (m.ev === 'disconnected') { status.connected = false; turn = null; generation++; }
+    if (m.ev === 'disconnected') { status.connected = false; status.playing = false; turn = null; generation++; }
     if (m.ev === 'error') { status.error = m.message; log.error(m.message); }
     if (m.ev === 'button') hooks.button(m.type);
+    if (m.ev === 'media') status.playing = m.playing;
     if (m.ev === 'start') {
       generation++;
       turn = { chunks: [], vad: createVad({ threshold: voice.threshold }) };
@@ -118,9 +132,9 @@ export function createSatellite(voice, key, hooks, { log = console, start = star
   if (voice.echo && voice.whisper && voice.piper) launch();
   const api = {
     status,
-    async say(text) {
+    async say(text, options) {
       if (!status.connected) return;
-      try { send({ cmd: 'announce', url: await speech(text), text }); }
+      try { send({ cmd: 'announce', url: await speech(text, options), text }); }
       catch (err) { log.error(`voice: ${err.message}`); }
     },
     /** Stores the SIP account on the speaker (empty user = sign out). */
@@ -132,6 +146,17 @@ export function createSatellite(voice, key, hooks, { log = console, start = star
       if (!status.connected || !status.canCall) throw new Error(messages(voice.language).echoOffline);
       // *1 / *2 pick the phone on your own PBX (see README).
       send({ cmd: 'dial', number: ({ mine: '*1', server: '*2' }[line] ?? '') + number.replace(/^(\+|00)34/, '').replace(/^\+/, '00') });
+    },
+    /** Radio or songs, one after another. */
+    player: {
+      play(urls, title = '') {
+        if (!status.connected) throw new Error(messages(voice.language).echoOffline);
+        status.playing = true;
+        status.title = title;
+        send({ cmd: 'play', urls });
+      },
+      stop() { status.playing = false; send({ cmd: 'stop_media' }); },
+      volume: (change) => send({ cmd: 'volume', ...change }),
     },
     setWakeWord: (id) => send({ cmd: 'wake_word', id }),
     stop() { stopped = true; clearTimeout(retry); child?.stdin.end(); child?.kill(); },

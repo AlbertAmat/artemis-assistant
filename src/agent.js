@@ -2,8 +2,10 @@ import { request } from './http.js';
 import { LANGUAGES } from './voice/voices.js';
 import { runCommand } from './commands/index.js';
 import { messages } from './i18n.js';
+import { askClaude, askClaudeApi } from './claude.js';
+import { findRoutine, orders } from './routines.js';
 
-export function createAgent({ config, tools, confirmations, fetchFn, audit }) {
+export function createAgent({ config, tools, confirmations, fetchFn, audit, interrupt, claude = askClaude, claudeApi = askClaudeApi }) {
   const history = [];
   const memory = {}; // fixed commands: last device, pending question, last answer
   const language = config.speech?.language ?? 'es';
@@ -19,14 +21,28 @@ export function createAgent({ config, tools, confirmations, fetchFn, audit }) {
     return result;
   };
 
-  async function handle(text, actions) {
+  async function handle(text, actions, inRoutine = false) {
+    // "Stop" silences what is sounding, in code and before anything else.
+    const stopped = interrupt?.(text);
+    if (stopped) return stopped;
+    const routine = !inRoutine && findRoutine(config.routines, text);
+    if (routine) {
+      const answers = [];
+      for (const order of orders(routine)) answers.push(await handle(order, actions, true));
+      return answers.join(' ');
+    }
     const confirmed = await confirmations.fromText(text);
     if (confirmed) {
       actions.push({ tool: 'confirmation', result: confirmed });
       return confirmed;
     }
 
-    if (config.mode === 'commands') return runCommand(text, { tools, timeZone: config.timezone, actions, memory, language });
+    if (['commands', 'claude', 'claude_api'].includes(config.mode)) {
+      const answer = await runCommand(text, { tools, timeZone: config.timezone, actions, memory, language });
+      if (config.mode === 'commands' || answer !== say.notUnderstood) return answer;
+      memory.last = await viaClaude(text, actions);
+      return memory.last;
+    }
 
     const now = new Date().toLocaleString('sv-SE', { timeZone: config.timezone, timeZoneName: 'longOffset' });
     const messageList = [
@@ -72,5 +88,31 @@ export function createAgent({ config, tools, confirmations, fetchFn, audit }) {
       }
     }
     return reply(say.gaveUp);
+  }
+
+  /** One question, no tool results sent back: third-party content never reaches Claude. */
+  async function viaClaude(text, actions) {
+    const now = new Date().toLocaleString('sv-SE', { timeZone: config.timezone, timeZoneName: 'longOffset' });
+    const system = `You turn what a person says to their home assistant into actions, at most 3. Now: ${now} (${config.timezone}).
+Any reply to the person is one or two sentences in ${LANGUAGES[language].name}. Never say something was done.`;
+    let plan;
+    try {
+      plan = config.mode === 'claude_api'
+        ? await claudeApi({ system, text, tools, model: config.claude.model, apiKey: config.claude.apiKey, fetchFn })
+        : await claude({ system, text, tools, model: config.claude.model });
+    } catch (err) { return say.error(err.message); }
+
+    const answers = [];
+    for (const call of plan.actions) {
+      const tool = tools.find((t) => t.name === call.tool);
+      if (!tool) continue;
+      let result, ok = true;
+      try { result = await tool.run(call.args ?? {}); }
+      catch (err) { result = say.error(err.message); ok = false; }
+      actions.push({ tool: tool.name, args: JSON.stringify(call.args ?? {}).slice(0, 500), ok });
+      answers.push(result.final ?? result);
+      if (result.final) break; // a question or a confirmation: nothing else until answered
+    }
+    return answers.join('\n') || plan.answer || say.notUnderstood;
   }
 }

@@ -5,6 +5,9 @@ import ca from './ca.js';
 import en from './en.js';
 import { messages, LOCALES } from '../i18n.js';
 import { SERVICE_TOOLS } from '../services/index.js';
+import { parts, zoned, nextRepeat } from '../time.js';
+
+export { zoned };
 
 const LEXICONS = { es, ca, en };
 
@@ -34,18 +37,6 @@ function clean(text, lexicons) {
 
 const numberIn = (lexicon) => (word) => (/^\d+$/.test(word) ? Number(word) : lexicon.numbers[word]);
 const minutesOf = (amount, unit) => amount * (/^h/.test(unit) ? 60 : /^se[cg]/.test(unit) ? 1 / 60 : 1);
-
-/** Local date and time in the configured zone. */
-const parts = (date, timeZone) => Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
-  timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
-}).formatToParts(date).map((p) => [p.type, Number(p.value)]));
-
-export function zoned(now, days, hour, minute, timeZone) {
-  const today = parts(now, timeZone);
-  const wall = Date.UTC(today.year, today.month - 1, today.day + days, hour, minute);
-  const offset = (at) => { const p = parts(new Date(at), timeZone); return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute) - at; };
-  return new Date(wall - offset(wall - offset(wall)));
-}
 
 /** Days from today; null when no day was said. */
 function daysUntil(day, { now, timeZone, lexicon }) {
@@ -87,8 +78,9 @@ const span = (min, say) => (min < 1 ? say.seconds(Math.round(min * 60)) : min % 
 
 // Timers and reminders: arguments for "remind" plus the sentence to answer with.
 function inDuration(g, ctx) {
-  const args = { minutes: minutesOf(ctx.number(g.n), g.unit), text: g.text ?? ctx.say.timerLabel };
-  const reply = g.text ? ctx.say.willRemind(span(args.minutes, ctx.say), g.text) : ctx.say.timerStarted(span(args.minutes, ctx.say));
+  const args = { minutes: minutesOf(ctx.number(g.n), g.unit), text: g.text ?? ctx.say.timerLabel, kind: g.text ? 'reminder' : 'timer', ...(g.label && { name: g.label }) };
+  const time = span(args.minutes, ctx.say) + (g.label ? ` (${g.label})` : '');
+  const reply = g.text ? ctx.say.willRemind(time, g.text) : ctx.say.timerStarted(time);
   return { args, ...(args.minutes > 0 && args.minutes <= 525600 && { reply }) };
 }
 function atTime(g, ctx, label, options) {
@@ -97,8 +89,37 @@ function atTime(g, ctx, label, options) {
   if (when <= ctx.now) return { error: ctx.say.pastTime };
   const otherDay = parts(when, ctx.timeZone).day !== parts(ctx.now, ctx.timeZone).day;
   const weekday = otherDay ? when.toLocaleDateString(LOCALES[ctx.language], { timeZone: ctx.timeZone, weekday: 'long' }) : '';
-  return { args: { minutes: Math.ceil((when - ctx.now) / 60000), text: g.text ?? label }, reply: ctx.say.alarmSet(hhmm(when, ctx), weekday) };
+  return { args: { minutes: Math.ceil((when - ctx.now) / 60000), text: g.text ?? label, kind: g.text ? 'reminder' : 'alarm' }, reply: ctx.say.alarmSet(hhmm(when, ctx), weekday) };
 }
+
+/** Weekdays (0 = Sunday) named by "every day", "weekdays", "mondays and fridays"... */
+function repeatDays(said, lexicon) {
+  const { daily, workdays, weekend } = lexicon.repeats;
+  if (daily.test(said)) return [0, 1, 2, 3, 4, 5, 6];
+  if (workdays.test(said)) return [1, 2, 3, 4, 5];
+  if (weekend.test(said)) return [6, 0];
+  return lexicon.weekdays.flatMap((name, day) => (said.includes(name) ? [day] : []));
+}
+
+function repeating(g, ctx, label) {
+  let hour = 9, minute = 0; // "every Monday" without a time means in the morning
+  if (g.h || g.qh) {
+    const read = ctx.lexicon.clock(g, ctx.number);
+    hour = read.period === 'pm' && read.hour < 12 ? read.hour + 12 : read.hour === 12 && (read.night || read.period === 'am') ? 0 : read.hour;
+    minute = read.minute;
+    if (minute < 0) { hour = (hour + 23) % 24; minute += 60; }
+  }
+  const days = repeatDays(g.rep, ctx.lexicon);
+  if (!(hour <= 23 && minute < 60 && days.length)) return { error: ctx.say.badTime };
+  const repeat = { days, hour, minute };
+  const first = nextRepeat(ctx.now, repeat, ctx.timeZone);
+  return { args: { text: g.text ?? label, kind: g.text ? 'reminder' : 'alarm', repeat }, reply: ctx.say.repeatSet(hhmm(first, ctx), g.text ?? label) };
+}
+
+const bare = (s) => s.replace(/^(?:(?:el|la|los|las|les|els|the) |l')/i, '');
+const listOf = (said) => (/tarea|tasqu|to.?do|hacer|fer\b|\bdo$/.test(said) ? 'todo' : 'shopping');
+const onList = (g, ctx) => ({ args: { list: listOf(ctx.said), ...(g.item && { item: g.item.replace(/^(?:(?:el|la|los|las|les|els|the|un|una) |l')/i, '') }) } });
+const day = (g, ctx) => daysUntil(g.day ?? g.day2, ctx) ?? 0;
 
 function agenda(g, ctx) {
   const week = new RegExp(`^(?:${ctx.lexicon.days.week})$`).test(g.day ?? '');
@@ -123,13 +144,35 @@ const INTENTS = [
   // Services name themselves, so they go first.
   ...SERVICE_TOOLS.map((t) => [t.name, t.name, (g, ctx) => ({ args: t.args?.(g, ctx.number) ?? {} })]),
   ['briefing', 'daily_briefing', none],
+  ['snooze', 'snooze', (g, ctx) => ({ args: g.n ? { minutes: Math.round(minutesOf(ctx.number(g.n), g.unit)) } : {} })],
+  ['stopMusic', 'stop_music', none],
   ['cancelReminders', 'cancel_reminders', none],
+  ['cancelNamed', 'cancel_reminders', (g) => ({ args: { name: bare(g.label) } })],
   ['listReminders', 'list_reminders', none],
+  ['listNamed', 'list_reminders', (g) => ({ args: { name: bare(g.label) } })],
+  ['alarmRepeat', 'remind', (g, ctx) => repeating(g, ctx, ctx.say.alarmLabel)],
+  ['remindRepeat', 'remind', (g, ctx) => repeating(g, ctx, ctx.say.alarmLabel)],
   ['timer', 'remind', inDuration],
   ['alarm', 'remind', (g, ctx) => atTime(g, ctx, ctx.say.alarmLabel, { wakeUp: true })],
   ['wake', 'remind', (g, ctx) => atTime(g, ctx, ctx.say.wakeLabel, { wakeUp: true })],
   ['remindIn', 'remind', inDuration],
   ['remindAt', 'remind', (g, ctx) => atTime(g, ctx, ctx.say.alarmLabel)],
+  ['listAdd', 'list_add', onList],
+  ['listRemove', 'list_remove', onList],
+  ['listClear', 'list_remove', onList],
+  ['listShow', 'list_show', onList],
+  ['noteDelete', 'note_delete', (g) => ({ args: g.query ? { query: g.query } : {} })],
+  ['noteAdd', 'note_add', (g) => ({ args: { text: g.text } })],
+  ['noteSearch', 'note_search', (g) => ({ args: { query: g.query ?? g.query2 ?? '' } })],
+  ['weather', 'weather', (g, ctx) => ({ args: { day: day(g, ctx), ...(g.place && { place: g.place }) } })],
+  ['calculate', 'calculate', (g) => ({ args: { expression: g.query.replace(/^(?:el|the) /i, '') } })],
+  ['convert', 'convert_units', (g) => ({ args: { value: Number(g.n.replace(',', '.')), from: g.from, to: g.to } })],
+  ['playRadio', 'play_radio', (g) => ({ args: g.name ? { name: g.name } : {} })],
+  ['playMusic', 'play_music', query],
+  ['volumeSet', 'volume', (g) => ({ args: { level: Number(g.n) } })],
+  ['volume', 'volume', (g, ctx) => ({ args: { direction: ctx.lexicon.up.test(g.dir) ? 'up' : 'down' } })],
+  ['birthdays', 'birthdays', (g) => ({ args: g.week ? { days: 7 } : {} })],
+  ['birthdayOf', 'birthdays', (g) => ({ args: { name: bare(g.name) } })],
   ['createEvent', 'create_event', (g, ctx) => {
     const when = clockTime(g, ctx);
     return when ? { args: { title: g.title, start: when.toISOString() } } : { error: ctx.say.badTime };
@@ -147,6 +190,7 @@ const INTENTS = [
   ['download', 'request_download', (g, ctx) => ({ args: { number: ctx.number(g.n) } })],
   ['torrents', 'search_torrents', query],
   ['files', 'search_files', (g) => ({ args: { name: g.query } })],
+  ['whereIs', 'note_search', query],
   ['contact', 'find_contact', byName],
   ['call', 'call_contact', (g) => ({ args: { name: g.name, ...(g.line && { line: /servidor|server/i.test(g.line) ? 'server' : 'mine' }) } })],
   ['uptime', 'uptime_status', none],
@@ -172,13 +216,15 @@ const exampleFor = (lexicon, code, id) => SERVICE_PHRASES[id]?.examples[code] ??
 const compiled = new Map();
 const compile = (source) => compiled.get(source) ?? compiled.set(source, new RegExp(`^(?:${source})$`, 'd')).get(source);
 
+const EVERYDAY = ['timer', 'remindIn', 'weather', 'listAdd', 'agenda', 'on', 'playRadio', 'calculate', 'briefing'];
+
 const help = (tools, code, say) => {
   const lexicon = LEXICONS[code];
   const names = new Set(tools.map((t) => t.name));
   const usable = INTENTS.filter(([id, tool]) => exampleFor(lexicon, code, id) && names.has(tool));
-  // Read aloud, so only a few of the services' examples are given.
-  const examples = [...usable.filter(([id]) => !SERVICE_PHRASES[id]), ...usable.filter(([id]) => SERVICE_PHRASES[id]).slice(0, 4)]
-    .map(([id]) => exampleFor(lexicon, code, id));
+  // Read aloud, so a short selection: everyday orders first, then whatever else is set up.
+  const rank = (id) => (EVERYDAY.includes(id) ? EVERYDAY.indexOf(id) : SERVICE_PHRASES[id] ? EVERYDAY.length + 1 : EVERYDAY.length);
+  const examples = usable.map(([id]) => id).sort((a, b) => rank(a) - rank(b)).slice(0, 10).map((id) => exampleFor(lexicon, code, id));
   const apis = tools.filter((t) => t.name.startsWith('api_')).map((t) => [say.runWord, t.name.slice(4).replace(/_/g, ' '), ...t.parameters.required.map((p) => `<${p}>`)].join(' '));
   return say.youCanSay([...examples, ...apis, ...lexicon.extraExamples].join('; '));
 };
@@ -301,9 +347,9 @@ async function single(said, context) {
         // Free text is cut from what was said; numbers, units and days are compared without accents.
         const groups = {};
         for (const [key, at] of Object.entries(match.indices.groups ?? {})) {
-          if (at) groups[key] = ['text', 'title', 'query', 'name', 'line'].includes(key) ? said.slice(...at) : match.groups[key];
+          if (at) groups[key] = ['text', 'title', 'query', 'name', 'line', 'label', 'item', 'place'].includes(key) ? said.slice(...at) : match.groups[key];
         }
-        const { args, reply, error } = build(groups, { now, timeZone, language, say, spoken, lexicon, number: numberIn(lexicon) });
+        const { args, reply, error } = build(groups, { now, timeZone, language, say, spoken, lexicon, said: flat, number: numberIn(lexicon) });
         if (error) return error;
         const answers = [];
         for (const t of found) answers.push(await run(t, args, reply));

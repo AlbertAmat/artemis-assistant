@@ -26,6 +26,10 @@ const OFF = '(?:turn off|switch off|power off|deactivate)';
 const UPDATE = '(?:refresh|update|scan|rescan)';
 const FIND = '(?:search(?: for)?|find|look for)';
 const GET = '(?:download)';
+const DAYNAMES = `(?:${weekdays.join('|')})s?`;
+const REPEAT = `(?<rep>every day|daily|(?:every|on) weekdays?|(?:every|on) weekends?|from monday to friday|(?:every|on) ${DAYNAMES}(?: and ${DAYNAMES})*)`;
+const IN_LIST = `(?:to|on|in) (?:the |my )?(?:shopping list|grocery list|to[- ]?do list|list)`;
+const MUSIC = '(?:music|radio|song)';
 
 export default {
   numbers,
@@ -39,7 +43,7 @@ export default {
     ],
     after: [/[\s,]+(?:please|thanks|thank you|when you can|(?:right )?now)$/],
   },
-  spans: [[/\ban hour and a half\b/gi, '90 minutes'], [/\b(?:a )?quarter of an hour\b/gi, '15 minutes'], [/\bhalf an hour\b/gi, '30 minutes']],
+  spans: [[/\b(\d+) hours? and a half\b/gi, (_, n) => `${n * 60 + 30} minutes`], [/\b(\d+) hours? and (\d+) minutes\b/gi, (_, h, m) => `${h * 60 + Number(m)} minutes`], [/\ban hour and a half\b/gi, '90 minutes'], [/\b(?:a )?quarter of an hour\b/gi, '15 minutes'], [/\bhalf an hour\b/gi, '30 minutes']],
   days: { today: /^today$/, tomorrow: /^tomorrow$/, afterTomorrow: /^the day after tomorrow$/, week: 'this week|the week' },
   clock(g, number) {
     let minute = g.m ? Number(g.m) : 0;
@@ -58,10 +62,10 @@ export default {
       '(?:what |which |how many )?(?:(?:are )?(?:my|the) )?(?:reminders|timers|alarms)(?: (?:do i have|are there|are set|are pending|are active))?',
       'how (?:much time|long) is left(?: on (?:the|my) (?:timer|alarm))?',
     ],
-    timer: [`${SET}${TIMER} (?:for |of |in )?${DURATION}`, `(?:(?:set|count) )?${DURATION}(?: ${TIMER})?`, `${SET}${DURATION} ${TIMER}`],
+    timer: [`${SET}${TIMER} (?:for |of |in )?${DURATION}(?: for (?:the )?(?<label>.+))?`, `(?:(?:set|count) )?${DURATION}(?: ${TIMER})?`, `${SET}${DURATION} ${TIMER}(?: for (?:the )?(?<label>.+))?`],
     alarm: [`${SET}${TIMER} (?:${DAY()} )?${CLOCK}(?: ${DAY('day2')})?`],
     wake: [`wake me(?: up)?(?: ${DAY()})? ${CLOCK}(?: ${DAY('day2')})?`],
-    remindIn: [`${ME} ${AT} ${DURATION}(?: (?:to|that|about) (?<text>.+))?`, `${ME} (?:to |that |about )?(?<text>.+?) ${AT} ${DURATION}`],
+    remindIn: [`${ME} ${AT} ${DURATION}(?: (?:(?:to|that|about) )?(?<text>.+))?`, `${ME} (?:to |that |about )?(?<text>.+?) ${AT} ${DURATION}`],
     remindAt: [`${ME}(?: ${DAY()})? ${CLOCK}(?: ${DAY('day2')})? (?:to |that |about )?(?<text>.+)`, `${ME} (?:to |that |about )?(?<text>.+?)(?: ${DAY()})? ${CLOCK}(?: ${DAY('day2')})?`],
     createEvent: [`(?:add|create|put|schedule|note)(?: (?:an? )?(?:event|appointment))? (?<title>.+?)(?: (?:to|in|on) (?:the|my) (?:calendar|agenda))?(?: ${DAY()})? ${CLOCK}(?: ${DAY('day2')})?`],
     agenda: [`(?:what (?:do i have|do we have|have i got)(?: (?:on|in) (?:the|my) (?:calendar|agenda)| planned)?|what's on|(?:my |the )?(?:agenda|calendar|schedule)|(?:my )?(?:events|appointments)|do i have anything)(?: (?:for|on))?(?: (?<day>${dayWords}|this week|the week))?`],
@@ -117,9 +121,39 @@ export default {
     temperature: [`(?:(?:what(?:'s| is) )?(?:the )?temperature|how (?:hot|cold|warm) is it) (?:(?:in|of|at) )?${ARTICLE}(?<name>.+)`],
     humidity: [`(?:what(?:'s| is) )?(?:the )?humidity (?:(?:in|of|at) )?${ARTICLE}(?<name>.+)`],
     state: [`(?:(?:status|state) of |how is |what does )${ARTICLE}(?<name>.+?)(?: read)?`, `is ${ARTICLE}(?<name>.+?) (?:on|off|open|closed)`],
+    snooze: [`(?:snooze|postpone)(?: (?:it|the alarm|the reminder))?(?: (?:for )?${DURATION})?`, `${DURATION} more`],
+    cancelNamed: [`(?:delete|cancel|remove|stop) (?:the |my )?(?<label>.+) (?:timer|alarm|reminder)`, `(?:delete|cancel|remove|stop) (?:the |my )?(?:timer|alarm|reminder) (?:for )(?:the )?(?<label>.+)`],
+    listNamed: [`how (?:much time|long) is left (?:on|for) (?:the |my )?(?:(?:timer|alarm) for (?:the )?)?(?<label>(?!timer|alarm).+?)(?: timer| alarm)?`],
+    alarmRepeat: [`${SET}${TIMER} ${REPEAT} ${CLOCK}`, `${SET}${TIMER} ${CLOCK} ${REPEAT}`, `wake me(?: up)? ${REPEAT} ${CLOCK}`, `wake me(?: up)? ${CLOCK} ${REPEAT}`],
+    remindRepeat: [`${ME} ${REPEAT}(?: ${CLOCK})? (?:to |that |about )?(?<text>.+)`, `${ME} (?:to |that |about )?(?<text>.+?) ${REPEAT}(?: ${CLOCK})?`],
+    weather: [
+      `(?:what(?:'s| is| will be) the weather(?: like)?|how(?:'s| is) the weather|weather(?: forecast)?)(?: (?:for )?(?<day>${dayWords}))?(?: in (?<place>.+?))?(?: (?<day2>${dayWords}))?`,
+      `(?:will it|is it going to) (?:rain|snow|be cold|be hot)(?: (?<day>${dayWords}))?`,
+      `(?:what(?:'s| is) the )?temperature outside`,
+    ],
+    listAdd: [`(?:add|put) (?<item>.+?) ${IN_LIST}`],
+    listShow: [`(?:what(?:'s| is) (?:on|in) (?:the |my )?|(?:read|show)(?: me)? (?:the |my )?|(?:the |my ))(?:shopping list|grocery list|to[- ]?do list|list)`, `what do (?:i|we) have to (?:buy|do)`],
+    listRemove: [`(?:remove|delete|cross off) (?<item>.+?) (?:from|on) (?:the |my )?(?:shopping list|grocery list|to[- ]?do list|list)`],
+    listClear: [`(?:clear|empty|delete) (?:the |my )?(?:shopping list|grocery list|to[- ]?do list|list)`],
+    noteAdd: [`(?:note|remember|make a note|take a note)(?: that) (?<text>.+)`, `(?:new )?note:? (?<text>.+)`],
+    noteDelete: [`(?:delete|remove) (?:all )?(?:my |the )?notes?(?: about (?<query>.+))?`],
+    noteSearch: [`(?:what did i (?:note|write down)(?: about (?<query>.+))?|(?:read )?(?:my )?notes(?: about (?<query2>.+))?)`],
+    whereIs: [`where (?:did i (?:park|leave|put)|is parked) (?:the |my )?(?<query>.+)`],
+    calculate: [`(?:what(?:'s| is)|how much is|calculate) (?<query>(?:the )?\\d.*)`],
+    convert: [`how many (?<to>.+?) (?:are|is) (?:in )?(?<n>\\d+(?:\\.\\d+)?) (?<from>.+)`, `convert (?<n>\\d+(?:\\.\\d+)?) (?<from>.+?) (?:to|into) (?<to>.+)`],
+    stopMusic: [`(?:stop|turn off)(?: the)? ${MUSIC}`],
+    playRadio: [`play (?:the )?radio(?: (?<name>.+))?`, `play (?<name>.+) radio`],
+    playMusic: [`play (?:(?:some )?music by |songs by |something by )(?<query>.+)`],
+    volumeSet: [`(?:set )?(?:the )?volume (?:to|at) (?<n>\\d+)(?: ?%| percent)?`],
+    volume: [`(?:turn )?(?:the )?volume (?<dir>up|down)`, `(?:turn )?(?<dir>up|down) the volume`, `(?<dir>louder|quieter)`],
+    birthdays: [`(?:what |any )?(?:upcoming |next )?birthdays(?: are there| do i have)?(?: (?<week>this week))?`, `whose birthday is it(?: (?<week>this week))?`],
+    birthdayOf: [`when is (?<name>.+?)(?:'s)? birthday`],
   },
 
   examples: {
+    snooze: 'snooze 5 minutes', alarmRepeat: 'set an alarm every weekday at 7', weather: 'what is the weather tomorrow', listAdd: 'add milk to the shopping list',
+    listShow: "what's on the shopping list", noteAdd: 'note that the car is on level 2', noteSearch: 'what did I note about the car', calculate: 'what is 15% of 80',
+    convert: 'how many miles are in 10 kilometers', playRadio: 'play radio jazz', playMusic: 'play music by Serrat', birthdays: 'upcoming birthdays',
     briefing: 'daily briefing', cancelReminders: 'cancel my reminders', listReminders: 'what reminders do I have', timer: 'set a timer for 10 minutes',
     alarm: 'set an alarm tomorrow at 7', wake: 'wake me up at half past seven', remindIn: 'remind me to take out the rubbish in 2 hours',
     remindAt: 'remind me to call mum tomorrow at 6 pm', createEvent: 'add dentist on friday at half past ten', agenda: 'what do I have tomorrow',
@@ -131,6 +165,8 @@ export default {
   },
   extraExamples: ['what time is it'],
 
+  repeats: { daily: /every day|daily/, workdays: /weekday|monday to friday/, weekend: /weekend/ },
+  up: /up|louder/,
   talk: {
     help: /^(?:help|what can you do|what can i (?:ask|say)|how do you work)$/,
     time: /^(?:what time is it|what is the time|what's the time)$/,

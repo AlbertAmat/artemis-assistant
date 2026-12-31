@@ -4,24 +4,20 @@ import { isUp } from './tools/vaultisse.js';
 import { plexRefresh } from './tools/plex.js';
 import { monitors } from './tools/uptimekuma.js';
 import { messages } from './i18n.js';
+import { createAlarms } from './alarms.js';
 
 /** Periodic tasks: reminders, finished downloads and service monitoring. */
-export function createJobs({ config, store, qbit, say, audit, fetchFn, now = Date.now, log = console }) {
+export function createJobs({ config, store, qbit, say, audit, fetchFn, alarms, now = Date.now, log = console }) {
   let running = false, failures = 0;
   const text = messages(config.speech?.language);
-  const tell = async (message) => {
+  const tell = async (message, { speak = true } = {}) => {
     audit?.add({ source: 'alert', text: message });
-    await Promise.allSettled([say(message), notify(config, text.title, message, fetchFn)]);
+    await Promise.allSettled([speak && say(message), notify(config, text.title, message, fetchFn)]);
   };
+  const clock = alarms ?? createAlarms({ store, timeZone: config.timezone, language: config.speech?.language, ring: say, tell, now });
 
   const jobs = [
-    async function reminders() {
-      const all = store.get('reminders', []);
-      const due = all.filter((r) => r.at <= now());
-      if (!due.length) return;
-      store.set('reminders', all.filter((r) => r.at > now()));
-      for (const r of due) await tell(text.reminderDue(r.text));
-    },
+    async function reminders() { await clock.tick(); },
     async function downloads() {
       if (!qbit) return;
       const known = store.get('downloaded', []);

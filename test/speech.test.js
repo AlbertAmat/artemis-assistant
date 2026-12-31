@@ -26,7 +26,7 @@ test('engines: restarted only when something changes', async () => {
   engines.update(es);
   assert.equal(started.length, 2);
   engines.update({ ...es, voice: 'es_MX-ald-medium' });
-  await new Promise((r) => setTimeout(r, 20));
+  await new Promise((r) => setTimeout(r, 200));
   assert.equal(started.length, 3);
   assert.match(started[2], /wyoming_piper .*es_MX-ald-medium/);
 });

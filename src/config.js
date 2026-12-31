@@ -6,7 +6,11 @@ export function loadConfig(env = process.env) {
   return {
     speech: { language, voice },
     services: serviceConfig(env),
-    mode: env.ASSISTANT_MODE === 'commands' ? 'commands' : 'ai',
+    weather: { location: env.WEATHER_LOCATION },
+    radio: { stations: env.RADIO_STATIONS },
+    routines: [1, 2, 3].map((n) => ({ phrase: env[`ROUTINE_${n}_PHRASE`], orders: env[`ROUTINE_${n}_ORDERS`], at: env[`ROUTINE_${n}_AT`] })),
+    mode: ['commands', 'claude', 'claude_api'].includes(env.ASSISTANT_MODE) ? env.ASSISTANT_MODE : 'ai',
+    claude: { model: env.CLAUDE_MODEL || 'haiku', apiKey: env.ANTHROPIC_API_KEY },
     port: Number(env.PORT || 8787),
     publicUrl: env.PUBLIC_URL,
     timezone: env.TZ || 'Europe/Madrid',

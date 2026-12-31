@@ -26,6 +26,10 @@ const OFF = "(?:apaga(?:'m)?|apagar|apagui|apaguis|desconnecta(?:r)?|tanca)";
 const UPDATE = '(?:actualitza(?:r)?|actualitzis|refresca(?:r)?|escaneja(?:r)?)';
 const FIND = "(?:busca(?:r|'m)?|cerca(?:r|'m)?)";
 const GET = "(?:descarrega(?:r|'m)?|descarreguis|baixa(?:r|'m)?)";
+const DAYNAMES = `(?:${weekdays.join('|')})`;
+const REPEAT = `(?<rep>tots els dies|cada dia|de dilluns a divendres|entre setmana|(?:(?:els|cada|tots els) )?(?:dies )?(?:laborables?|feiners?)|(?:(?:els|cada|tots els) )?caps? de setmana|(?:cada|tots els) ${DAYNAMES}(?: i (?:els )?${DAYNAMES})*)`;
+const IN_LIST = `(?:a|en) (?:la |la meva )?(?:llista de la compra|llista de compra|compra|llista de (?:les )?tasques(?: pendents)?|tasques|llista)`;
+const MUSIC = '(?:musica|radio|emissora|canco)';
 
 export default {
   numbers,
@@ -39,7 +43,7 @@ export default {
     ],
     after: [/[\s,]+(?:si us plau|sisplau|gracies|quan puguis|ara(?: mateix)?|ja|vinga)$/],
   },
-  spans: [[/\b(?:una )?hora i mitja\b/gi, '90 minuts'], [/\b(?:un )?quart d'hora\b/gi, '15 minuts'], [/\bmitja hora\b/gi, '30 minuts']],
+  spans: [[/\b(\d+) hores? i mitja\b/gi, (_, n) => `${n * 60 + 30} minuts`], [/\b(\d+) hores? i (\d+) minuts\b/gi, (_, h, m) => `${h * 60 + Number(m)} minuts`], [/\b(?:una )?hora i mitja\b/gi, '90 minuts'], [/\b(?:un )?quart d'hora\b/gi, '15 minuts'], [/\bmitja hora\b/gi, '30 minuts']],
   days: { today: /^avui$/, tomorrow: /^dema$/, afterTomorrow: /^dema passat$/, week: 'aquesta setmana|la setmana' },
   clock(g, number) {
     const period = /tarda|vespre|nit|pm/.test(g.period ?? '') ? 'pm' : g.period ? 'am' : null;
@@ -60,10 +64,10 @@ export default {
       '(?:(?:quins|quines|quants|quantes) )?(?:(?:son )?(?:els meus|les meves|els|les) )?(?:avisos|temporitzadors|alarmes|recordatoris)(?: (?:tinc|hi ha|queden|estan)(?: posat[s]?| posades| pendents| actius| actives)?)?',
       'quant (?:li )?(?:queda|falta)(?: (?:del|al|per al|de l\'|a l\')(?: )?(?:temporitzador|alarma))?',
     ],
-    timer: [`${SET}${TIMER} (?:de |per d'aqui a )?${DURATION}`, `(?:(?:posa|compta) )?${DURATION}(?: de ${TIMER})?`],
+    timer: [`${SET}${TIMER} (?:de |per d'aqui a )?${DURATION}(?: (?:per a|per|de) ${ARTICLE}(?<label>.+))?`, `(?:(?:posa|compta) )?${DURATION}(?: de ${TIMER})?`],
     alarm: [`${SET}${TIMER} (?:(?:per|de) )?(?:${DAY()} )?${CLOCK}(?: ${DAY('day2')})?`],
     wake: [`desperta'm(?: ${DAY()})? ${CLOCK}(?: ${DAY('day2')})?`],
-    remindIn: [`${ME} ${AT} ${DURATION}(?: (?:que|de) (?<text>.+))?`, `${ME} (?:que |de |d')?(?<text>.+?) ${AT} ${DURATION}`],
+    remindIn: [`${ME} ${AT} ${DURATION}(?: (?:(?:que |de |d'))?(?<text>.+))?`, `${ME} (?:que |de |d')?(?<text>.+?) ${AT} ${DURATION}`],
     remindAt: [`${ME}(?: ${DAY()})? ${CLOCK}(?: ${DAY('day2')})? (?:que |de |d')?(?<text>.+)`, `${ME} (?:que |de |d')?(?<text>.+?)(?: ${DAY()})? ${CLOCK}(?: ${DAY('day2')})?`],
     createEvent: [`(?:apunta(?:'m)?|anota(?:'m)?|agenda(?:'m)?|afegeix|crea(?: un)? (?:esdeveniment|cita)|posa (?:al calendari|a l'agenda)) (?<title>.+?)(?: per)?(?: ${DAY()})? ${CLOCK}(?: ${DAY('day2')})?`],
     agenda: [`(?:que (?:tinc|tenim|hi ha)(?: (?:a l'agenda|al calendari|apuntat|previst))?|(?:la meva |la )?agenda|l'agenda|(?:els meus |els )?esdeveniments|(?:les meves |les )?cites|tinc alguna cosa)(?: (?:per|per a|de))?(?: (?<day>${dayWords}|aquesta setmana|la setmana))?`],
@@ -119,9 +123,40 @@ export default {
     temperature: [`(?:quina )?temperatura (?:(?:fa|hi ha|te) )?(?:(?:a l'|al |a la |a |de l'|del |de ))?(?<name>.+)`],
     humidity: [`(?:quina )?humitat (?:(?:fa|hi ha|te) )?(?:(?:a l'|al |a la |a |de l'|del |de ))?(?<name>.+)`],
     state: [`(?:estat (?:de l'|de |del )|com (?:esta|va) |quant marca |(?:esta|estan) (?:ences|encesa|encesos|enceses|apagat|apagada|apagats|apagades|obert|oberta|tancat|tancada) )${ARTICLE}(?<name>.+)`],
+    snooze: [`(?:posposa(?:r|-ho|-la)?|ajorna(?:r|-ho|-la)?|repeteix(?:-ho)? d'aqui a)(?: (?:l'alarma|l'avis))?(?: ${DURATION})?`, `${DURATION} mes`],
+    cancelNamed: [`(?:esborra|cancel.la|treu|para|elimina|apaga)(?: (?:el |la |l'))?(?: el meu)?(?:temporitzador|alarma|avis|recordatori) (?:de |del |per |per a |de la |per la |per al |de l')(?<label>.+)`],
+    listNamed: [`quant (?:li )?(?:queda|falta) (?:per (?:a )?(?:el |la |l')?|(?:del|al) (?:temporitzador|alarma) (?:de |del |per )(?:el |la )?)(?<label>.+)`],
+    alarmRepeat: [`${SET}${TIMER} ${REPEAT} ${CLOCK}`, `${SET}${TIMER} ${CLOCK} ${REPEAT}`, `desperta'm ${REPEAT} ${CLOCK}`, `desperta'm ${CLOCK} ${REPEAT}`],
+    remindRepeat: [`${ME} ${REPEAT}(?: ${CLOCK})? (?:que |de |d')?(?<text>.+)`, `${ME} (?:que |de |d')?(?<text>.+?) ${REPEAT}(?: ${CLOCK})?`],
+    weather: [
+      `(?:quin temps|com) (?:fa|fara|fara el temps)(?: (?<day>${dayWords}))?(?: (?:a) (?<place>.+?))?(?: a fora| al carrer)?`,
+      `(?:el )?(?:pronostic|temps)(?: (?:de|per) )?(?: ?(?<day>${dayWords}))?`,
+      `(?:(?<day2>${dayWords}) )?(?:plou|plourà|plourra|ploura|fara fred|fara calor)(?: (?<day>${dayWords}))?`,
+      `(?:quina )?temperatura fa (?:a )?(?:fora|al carrer)`,
+    ],
+    listAdd: [`(?:afegeix|apunta|posa|fica)(?:'m)? (?<item>.+?) ${IN_LIST}`],
+    listShow: [`(?:que (?:hi ha|tinc) (?:a|apuntat a) (?:la |la meva )?|(?:llegeix(?:-me)?|digue'm|ensenya'm|mira) (?:la |la meva )?|(?:la |la meva ))(?:llista de (?:la )?compra|llista de (?:les )?tasques|llista)(?: pendents)?`, `que (?:he de|cal|haig de) (?:comprar|fer)`],
+    listRemove: [`(?:treu|esborra|elimina|ratlla)(?:'m)? (?<item>.+?) de (?:la |la meva )?(?:llista de la compra|llista de compra|compra|llista de (?:les )?tasques|tasques|llista)`],
+    listClear: [`(?:buida|esborra|neteja|elimina) (?:tota )?(?:la |la meva )?(?:llista de (?:la )?compra|llista de (?:les )?tasques|llista)`],
+    noteAdd: [`(?:apunta|anota|recorda|pren nota)(?:'m)? que (?<text>.+)`, `(?:nova )?nota:? (?<text>.+)`],
+    noteDelete: [`(?:esborra|elimina) (?:totes )?(?:les meves |les |la )?(?:notes|nota)(?: (?:de|sobre) (?<query>.+))?`],
+    noteSearch: [`(?:que (?:he |vaig )?(?:apuntat|apuntar|anotat)(?: (?:de|sobre) (?<query>.+))?|(?:llegeix(?:-me)? )?(?:les meves |les )?notes(?: (?:de|sobre) (?<query2>.+))?)`],
+    whereIs: [`on (?:he deixat|he aparcat|vaig deixar|vaig aparcar|tinc aparcat) (?:el |la |les |els |l')?(?<query>.+)`],
+    calculate: [`(?:quant (?:es|son|fa|fan)|calcula(?:'m)?) (?<query>(?:el )?\\d.*)`],
+    convert: [`(?:quants|quantes|quant) (?<to>.+?) (?:son|hi ha en) (?<n>\\d+(?:[.,]\\d+)?) (?<from>.+)`, `(?:converteix|passa) (?<n>\\d+(?:[.,]\\d+)?) (?<from>.+?) (?:a|en) (?<to>.+)`],
+    stopMusic: [`(?:para|treu|apaga|atura)(?: (?:la |el |l'))?${MUSIC}`],
+    playRadio: [`(?:posa(?:'m)?|reprodueix) (?:la )?(?:radio|emissora)(?: (?<name>.+))?`],
+    playMusic: [`(?:posa(?:'m)?|reprodueix) (?:(?:la )?(?:musica|cancons) (?:de |d')|alguna cosa (?:de |d'))(?<query>.+)`],
+    volumeSet: [`(?:posa )?(?:el )?volum (?:al|a) (?<n>\\d+)(?: ?%| per cent)?`],
+    volume: [`(?<dir>puja|apuja|abaixa|baixa)(?: (?:el )?volum)`, `(?:parla )?(?<dir>mes fort|mes fluix)`],
+    birthdays: [`(?:quins |hi ha )?(?:propers )?aniversaris(?: hi ha| tinc)?(?: (?<week>aquesta setmana))?`, `qui fa anys(?: (?<week>aquesta setmana))?`],
+    birthdayOf: [`quan (?:es l'aniversari (?:de |d')|fa anys )(?<name>.+)`],
   },
 
   examples: {
+    snooze: 'posposa 5 minuts', alarmRepeat: 'posa una alarma de dilluns a divendres a les 7', weather: 'quin temps farà demà', listAdd: 'afegeix llet a la llista de la compra',
+    listShow: 'què hi ha a la llista de la compra', noteAdd: 'apunta que el cotxe és a la planta 2', noteSearch: 'què he apuntat sobre el cotxe', calculate: 'quant és el 15 % de 80',
+    convert: 'quantes milles són 10 quilòmetres', playRadio: 'posa la ràdio jazz', playMusic: 'posa música de Serrat', birthdays: 'propers aniversaris',
     briefing: 'resum del dia', cancelReminders: 'cancel·la els avisos', listReminders: 'quins avisos tinc', timer: 'temporitzador de 10 minuts',
     alarm: 'posa una alarma demà a les 7', wake: "desperta'm a dos quarts de vuit", remindIn: "recorda'm treure les escombraries d'aquí a 2 hores",
     remindAt: "recorda'm trucar a la mare demà a les 6 de la tarda", createEvent: 'apunta dentista divendres a les 10 i mitja', agenda: 'què tinc demà',
@@ -133,6 +168,8 @@ export default {
   },
   extraExamples: ['quina hora és'],
 
+  repeats: { daily: /tots els dies|cada dia/, workdays: /laborable|feiner|dilluns a divendres|entre setmana/, weekend: /caps? de setmana/ },
+  up: /puja|fort/,
   talk: {
     help: /^(?:ajuda|que pots fer|que saps fer|que et puc (?:demanar|dir)|com funciones)$/,
     time: /^(?:quina hora es|l'hora|quina hora tenim)$/,

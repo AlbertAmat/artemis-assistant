@@ -6,7 +6,8 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 COPY src ./src
 RUN mkdir /data && chown node:node /data
-ENV PATH=/opt/voice/bin:$PATH DATA_DIR=/data EMBEDDED_VOICE=true TZ=Europe/Madrid
+# Claude Code is not in the image: with INSTALL_CLAUDE=true it is installed into /data, where its login also stays.
+ENV PATH=/opt/voice/bin:$PATH:/data/claude/node_modules/.bin DATA_DIR=/data EMBEDDED_VOICE=true TZ=Europe/Madrid CLAUDE_CONFIG_DIR=/data/claude-home/.claude
 USER node
 VOLUME /data
 EXPOSE 8787

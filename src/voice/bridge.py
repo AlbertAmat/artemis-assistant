@@ -2,6 +2,8 @@
 import asyncio, base64, json, sys
 
 from aioesphomeapi import (ZERO_NOISE_PSK, APIClient, Event, EventInfo,
+                           MediaPlayerCommand, MediaPlayerEntityState,
+                           MediaPlayerInfo, MediaPlayerState,
                            VoiceAssistantEventType as Ev)
 
 
@@ -45,7 +47,24 @@ async def session(host, port, key, commands):
     buttons = {e.key: e.name.removesuffix(" button").replace(" ", "_").lower()
                for e in entities if isinstance(e, EventInfo) and e.name.endswith(" button")}
 
+    player = next((e.key for e in entities if isinstance(e, MediaPlayerInfo)), None)
+    media = {"queue": [], "started": False, "volume": 0.5}
+
+    def play_next():
+        if not media["queue"]:
+            emit(ev="media", playing=False)
+            return
+        media["started"] = False
+        client.media_player_command(player, media_url=media["queue"].pop(0))
+
     def on_state(state):
+        if isinstance(state, MediaPlayerEntityState) and state.key == player:
+            media["volume"] = state.volume
+            if state.state == MediaPlayerState.PLAYING:
+                media["started"] = True
+            elif state.state == MediaPlayerState.IDLE and media["started"]:
+                media["started"] = False
+                play_next()
         if isinstance(state, Event) and state.key in buttons:
             emit(ev="button", type=f"{buttons[state.key]}_{state.event_type}")
 
@@ -76,6 +95,19 @@ async def session(host, port, key, commands):
             client.send_voice_assistant_event(Ev[command["type"]], command.get("data"))
         elif name == "announce":
             await client.send_voice_assistant_announcement_await_response(command["url"], 60, command.get("text", ""))
+        elif name in ("play", "stop_media", "volume"):
+            if player is None:
+                raise RuntimeError("this speaker has no media player")
+            if name == "play":
+                media["queue"] = list(command["urls"])
+                play_next()
+            elif name == "stop_media":
+                media["queue"], media["started"] = [], False
+                client.media_player_command(player, command=MediaPlayerCommand.STOP)
+            else:
+                level = command["level"] if "level" in command else media["volume"] + command["step"]
+                media["volume"] = min(max(level, 0.0), 1.0)
+                client.media_player_command(player, volume=media["volume"])
         elif name == "wake_word":
             await client.set_voice_assistant_configuration([command["id"]])
         elif name == "dial":

@@ -1,5 +1,7 @@
-const $ = (id) => document.getElementById(id);
-const el = (tag, props = {}, ...children) => {
+import { startDashboard } from './dashboard.js';
+
+export const $ = (id) => document.getElementById(id);
+export const el = (tag, props = {}, ...children) => {
   const node = Object.assign(document.createElement(tag), props);
   node.append(...children);
   return node;
@@ -9,6 +11,14 @@ const el = (tag, props = {}, ...children) => {
 const CARDS = {
   integrations: [
     ['Assistant', 'Server address and time zone', [['PUBLIC_URL', 'Public URL of this server', 'http://192.168.1.10:8787'], ['TZ', 'Time zone', 'Europe/Madrid'], ['ASSISTANT_MODE', 'Mode']]],
+    ['Weather', 'Your location, for the forecast (Open-Meteo)', [['WEATHER_LOCATION', 'Town, or latitude,longitude', 'Girona']]],
+    ['Radio', 'Your own stations (others are searched online)', [['RADIO_STATIONS', 'Name=URL; Name=URL', 'Jazz=https://example.org/jazz.mp3']]],
+    ['Routines', 'One phrase or a time that runs several orders', [1, 2, 3].flatMap((n) => [
+      [`ROUTINE_${n}_PHRASE`, `Routine ${n}: phrase`, n === 1 ? 'good morning' : ''],
+      [`ROUTINE_${n}_ORDERS`, `Routine ${n}: orders, separated by ;`, n === 1 ? "what's the weather; what do I have today; news" : ''],
+      [`ROUTINE_${n}_AT`, `Routine ${n}: run by itself at (optional)`, n === 1 ? '07:00 weekdays' : ''],
+    ])],
+    ['Claude', 'For what the commands miss (Claude Code or API)', [['CLAUDE_MODEL', 'Model: haiku, sonnet or opus', 'haiku'], ['ANTHROPIC_API_KEY', 'API key (only for the Claude API)']]],
     ['Ollama', 'Language model', [['OLLAMA_URL', 'URL', 'http://localhost:11434'], ['OLLAMA_MODEL', 'Model', 'qwen3:8b'], ['OLLAMA_THINK', 'Thinking mode']]],
     ['Jellyfin', 'Media library', [['JELLYFIN_URL', 'URL'], ['JELLYFIN_API_KEY', 'API key']]],
     ['Plex', 'Media library and sessions', [['PLEX_URL', 'URL', 'http://192.168.1.10:32400'], ['PLEX_TOKEN', 'Token']]],
@@ -43,7 +53,7 @@ const REQUIRED = {
   Nextcloud: ['NEXTCLOUD_URL', 'NEXTCLOUD_USER', 'NEXTCLOUD_APP_PASSWORD'], Mail: ['MAIL_HOST', 'MAIL_USER', 'MAIL_PASSWORD'],
   ntfy: ['NTFY_URL', 'NTFY_TOPIC'], Unraid: ['UNRAID_URL', 'UNRAID_API_KEY'],
 };
-const HAS_DEFAULT = ['Ollama', 'Language and voice', 'Buttons'];
+const HAS_DEFAULT = ['Claude', 'Ollama', 'Language and voice', 'Buttons'];
 
 const LANGUAGE_NAMES = { es: 'Spanish', ca: 'Catalan', en: 'English' };
 const WAKE_WORDS = [['okay_nabu', 'Okay Nabu'], ['hey_jarvis', 'Hey Jarvis'], ['hey_mycroft', 'Hey Mycroft'], ['alexa', 'Alexa'], ['computer', 'Computer'], ['jarvis', 'Jarvis'], ['hey_friday', 'Hey Friday'], ['glados', 'GLaDOS']];
@@ -59,7 +69,7 @@ function select(f, options) {
 }
 const voiceOptions = (language) => (choices.languages[language || 'es']?.voices ?? []).map((v) => [v, v.replace(/-/g, ' · ')]);
 
-async function request(path, body) {
+export async function request(path, body) {
   const res = await fetch(path, { method: body ? 'POST' : 'GET', body: body && JSON.stringify(body) });
   const data = await res.json();
   if (!res.ok) throw new Error(data.error);
@@ -68,7 +78,7 @@ async function request(path, body) {
 
 function field(f, label, example = '') {
   if (f.key === 'ASSISTANT_MODE') {
-    const node = el('select', { name: f.key }, el('option', { value: '', textContent: 'AI (Ollama)' }), el('option', { value: 'commands', textContent: 'Fixed commands (no AI)' }));
+    const node = el('select', { name: f.key }, el('option', { value: '', textContent: 'AI (Ollama)' }), el('option', { value: 'commands', textContent: 'Fixed commands (no AI)' }), el('option', { value: 'claude', textContent: 'Fixed commands, then your Claude Code' }), el('option', { value: 'claude_api', textContent: 'Fixed commands, then the Claude API' }));
     node.value = f.value;
     return el('label', {}, label, node);
   }
@@ -215,6 +225,7 @@ for (const tab of document.querySelectorAll('[data-tab]')) {
   tab.addEventListener('click', async () => {
     showTab(tab.dataset.tab);
     try {
+      if (tab.dataset.tab === 'dashboardPane') await startDashboard();
       if (tab.dataset.tab === 'voicePane') await showEcho();
       if (tab.dataset.tab === 'activityPane') await showLog();
     } catch (err) { $('status').textContent = err.message; }
@@ -262,6 +273,7 @@ async function enter() {
   await load();
   $('loginWrap').hidden = true;
   $('app').hidden = false;
+  await startDashboard();
 }
 
 async function start() {

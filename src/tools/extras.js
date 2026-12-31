@@ -1,42 +1,8 @@
-import { randomUUID } from 'node:crypto';
 import { request } from '../http.js';
 import { messages } from '../i18n.js';
 
 const xml = (s) => String(s).replace(/[<>&'"]/g, (c) => `&#${c.charCodeAt(0)};`);
 const clean = (s) => s.replace(/<!\[CDATA\[|\]\]>|<[^>]*>/g, '').trim();
-
-export function reminderTools(config, { store, now = Date.now, confirmations }) {
-  const say = messages(config.speech?.language);
-  return [{
-    name: 'remind',
-    description: 'Creates a reminder or timer N minutes from now',
-    parameters: { type: 'object', properties: { text: { type: 'string' }, minutes: { type: 'number' } }, required: ['text', 'minutes'] },
-    async run({ text, minutes }) {
-      if (!(minutes > 0 && minutes <= 525600)) return say.invalidMinutes;
-      store.set('reminders', [...store.get('reminders', []), { id: randomUUID(), text: String(text), at: now() + minutes * 60000 }]);
-      return say.reminderCreated(minutes);
-    },
-  }, {
-    name: 'list_reminders',
-    description: 'Lists the pending reminders and timers',
-    parameters: { type: 'object', properties: {} },
-    async run() {
-      const all = [...store.get('reminders', [])].sort((a, b) => a.at - b.at);
-      return all.map((r) => say.reminderLine(r.text, Math.max(1, Math.round((r.at - now()) / 60000)))).join('\n') || say.noReminders;
-    },
-  }, {
-    name: 'cancel_reminders',
-    description: 'Deletes all reminders and timers. Asks for confirmation.',
-    parameters: { type: 'object', properties: {} },
-    async run() {
-      const ids = store.get('reminders', []).map((r) => r.id);
-      if (!ids.length) return { final: say.noReminders };
-      // Only those that existed when asking are deleted.
-      confirmations.create(say.cancelRemindersSummary(ids.length), async () => store.set('reminders', store.get('reminders', []).filter((r) => !ids.includes(r.id))));
-      return { final: say.askCancelReminders(ids.length) };
-    },
-  }];
-}
 
 export function newsTools({ news, speech }, { fetchFn }) {
   if (!news.feeds.length) return [];
@@ -81,11 +47,11 @@ export function fileTools({ nextcloud: nc, speech }, { fetchFn }) {
 }
 
 export function briefingTool(tools) {
-  const parts = ['list_events', 'unread_mail', 'news'].map((n) => tools.find((t) => t.name === n)).filter(Boolean);
+  const parts = ['weather', 'list_events', 'birthdays', 'unread_mail', 'news'].map((n) => tools.find((t) => t.name === n)).filter(Boolean);
   if (!parts.length) return [];
   return [{
     name: 'daily_briefing',
-    description: 'Daily briefing: calendar, unread mail and news',
+    description: 'Daily briefing: weather, calendar, birthdays, unread mail and news',
     untrusted: true,
     parameters: { type: 'object', properties: {} },
     async run() {

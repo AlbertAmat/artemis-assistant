@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { service, tool, URL_FIELD, list, basic, percent } from './kit.js';
 
 /** Subsonic authentication: the password never travels, only a salted hash. */
-const md5Auth = (user, password) => {
+export const md5Auth = (user, password) => {
   const salt = randomBytes(8).toString('hex');
   return new URLSearchParams({ u: user, t: createHash('md5').update(password + salt).digest('hex'), s: salt, v: '1.16.1', c: 'assistant', f: 'json' });
 };

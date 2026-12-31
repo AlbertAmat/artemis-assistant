@@ -25,6 +25,12 @@ const OFF = '(?:apaga(?:me)?|apagas|apagar(?:me)?|apagues|desconecta(?:r)?)';
 const UPDATE = '(?:actualiza(?:r)?|actualices|refresca(?:r)?|escanea(?:r)?)';
 const FIND = '(?:busca(?:r|me)?|busques)';
 const GET = '(?:descarga(?:r|me)?|descargues|baja(?:r|me)?|bajes)';
+const DAYNAMES = `(?:${weekdays.join('|')})s?`;
+const REPEAT = `(?<rep>todos los dias|cada dia|a diario|de lunes a viernes|entre semana|(?:(?:los|cada|todos los) )?(?:dias )?laborables?|(?:(?:los|cada|todos los) )?fin(?:es)? de semana|(?:cada|todos los) ${DAYNAMES}(?: y (?:los )?${DAYNAMES})*)`;
+const LIST = '(?<list>(?:(?:lista )?(?:de la |de )compra)|(?:lista )?de (?:las )?tareas(?: pendientes)?|lista)';
+const IN_LIST = `(?:a|en) (?:la |mi )?(?:lista de la compra|lista de compra|compra|lista de (?:las )?tareas(?: pendientes)?|tareas|lista)`;
+const WHICH = '(?<list>compra|tareas)';
+const MUSIC = '(?:musica|radio|emisora|cancion)';
 
 export default {
   numbers,
@@ -38,7 +44,7 @@ export default {
     ],
     after: [/[\s,]+(?:por favor|porfa|porfi|gracias|cuando puedas|ahora(?: mismo)?|ya|venga|vale)$/],
   },
-  spans: [[/\b(?:una )?hora y media\b/gi, '90 minutos'], [/\b(?:un )?cuarto de hora\b/gi, '15 minutos'], [/\bmedia hora\b/gi, '30 minutos']],
+  spans: [[/\b(\d+) horas? y media\b/gi, (_, n) => `${n * 60 + 30} minutos`], [/\b(\d+) horas? y (\d+) minutos\b/gi, (_, h, m) => `${h * 60 + Number(m)} minutos`], [/\b(?:una )?hora y media\b/gi, '90 minutos'], [/\b(?:un )?cuarto de hora\b/gi, '15 minutos'], [/\bmedia hora\b/gi, '30 minutos']],
   days: { today: /^hoy$/, tomorrow: /^manana$/, afterTomorrow: /^pasado manana$/, week: 'esta semana|la semana' },
   clock(g, number) {
     let minute = g.m ? Number(g.m) : 0;
@@ -57,10 +63,10 @@ export default {
       '(?:(?:que|cuales|cuantos|cuantas) )?(?:(?:son )?(?:mis|los|las) )?(?:avisos|temporizadores|alarmas|recordatorios)(?: (?:tengo|hay|quedan|estan)(?: puest[oa]s| pendientes| activ[oa]s)?)?',
       'cuanto (?:le )?(?:queda|falta)(?: (?:del?|para el|al) (?:temporizador|alarma))?',
     ],
-    timer: [`${SET}${TIMER} (?:de |para dentro de )?${DURATION}`, `(?:(?:pon(?:me)?|cuenta) )?${DURATION}(?: de ${TIMER})?`],
+    timer: [`${SET}${TIMER} (?:de |para dentro de )?${DURATION}(?: (?:para|del?) ${ARTICLE}(?<label>.+))?`, `(?:(?:pon(?:me)?|cuenta) )?${DURATION}(?: de ${TIMER})?`],
     alarm: [`${SET}${TIMER} (?:(?:para|de) )?(?:${DAY()} )?${CLOCK}(?: ${DAY('day2')})?`],
     wake: [`despiertame(?: ${DAY()})? ${CLOCK}(?: ${DAY('day2')})?`],
-    remindIn: [`${ME} ${AT} ${DURATION}(?: (?:que|de) (?<text>.+))?`, `${ME} (?:que |de )?(?<text>.+?) ${AT} ${DURATION}`],
+    remindIn: [`${ME} ${AT} ${DURATION}(?: (?:(?:que|de) )?(?<text>.+))?`, `${ME} (?:que |de )?(?<text>.+?) ${AT} ${DURATION}`],
     remindAt: [`${ME}(?: ${DAY()})? ${CLOCK}(?: ${DAY('day2')})? (?:que |de )?(?<text>.+)`, `${ME} (?:que |de )?(?<text>.+?)(?: ${DAY()})? ${CLOCK}(?: ${DAY('day2')})?`],
     createEvent: [`(?:apunta(?:me)?|anota(?:me)?|agenda(?:me)?|anade|crea(?: un)? (?:evento|cita)|pon en (?:el calendario|la agenda)) (?<title>.+?)(?: para)?(?: ${DAY()})? ${CLOCK}(?: ${DAY('day2')})?`],
     agenda: [`(?:que (?:tengo|tenemos|hay)(?: (?:en (?:la agenda|el calendario)|apuntado|previsto))?|(?:mi |la )?agenda|(?:mis |los )?(?:eventos|citas)|tengo algo)(?: (?:para|de))?(?: (?<day>${dayWords}|esta semana|la semana))?`],
@@ -116,9 +122,41 @@ export default {
     temperature: [`(?:que )?temperatura (?:(?:hace|hay|tiene) )?(?:(?:en|de|del) )?${ARTICLE}(?<name>.+)`],
     humidity: [`(?:que )?humedad (?:(?:hace|hay|tiene) )?(?:(?:en|de|del) )?${ARTICLE}(?<name>.+)`],
     state: [`(?:estado (?:de |del )|como (?:esta|va) |cuanto marca |(?:esta|estan) (?:encendid|apagad|abiert|cerrad)[oa]s? )${ARTICLE}(?<name>.+)`],
+    snooze: [`(?:pospon(?:er)?|posponlo|posponla|aplaza(?:lo|la)?|repite(?:lo)? en)(?: (?:la alarma|el aviso))?(?: ${DURATION})?`, `${DURATION} mas`],
+    cancelNamed: [`(?:borra|cancela|quita|para|elimina|apaga)(?: (?:el|la|mi))? (?:temporizador|alarma|aviso|recordatorio) (?:de |del |para |de la |para la |para el )(?<label>.+)`],
+    listNamed: [`cuanto (?:le )?(?:queda|falta) (?:para (?:el |la )?|(?:del|al) (?:temporizador|alarma) (?:de |del |para )(?:el |la )?)(?<label>.+)`],
+    alarmRepeat: [`${SET}${TIMER} ${REPEAT} ${CLOCK}`, `${SET}${TIMER} ${CLOCK} ${REPEAT}`, `despiertame ${REPEAT} ${CLOCK}`, `despiertame ${CLOCK} ${REPEAT}`],
+    remindRepeat: [`${ME} ${REPEAT}(?: ${CLOCK})? (?:que |de )?(?<text>.+)`, `${ME} (?:que |de )?(?<text>.+?) ${REPEAT}(?: ${CLOCK})?`],
+    weather: [
+      `(?:que|como) (?:tiempo )?(?:hace|hara|va a hacer|esta el tiempo|estara el tiempo)(?: (?<day>${dayWords}))?(?: en (?<place>.+?))?(?: fuera| en la calle)?`,
+      `(?:que )?tiempo (?:hace|hara)(?: (?<day>${dayWords}))?(?: en (?<place>.+?))?`,
+      `(?:el )?(?:pronostico|tiempo)(?: (?:de|para) )?(?: ?(?<day>${dayWords}))?`,
+      `(?:va a )?(?:llovera|llover|llueve|hara frio|hara calor)(?: (?<day>${dayWords}))?`,
+      `(?:que )?temperatura hace (?:fuera|en la calle)`,
+    ],
+    listAdd: [`(?:anade|apunta|pon|mete|agrega|añade)(?:me)? (?<item>.+?) ${IN_LIST}`],
+    listShow: [`(?:que (?:hay|tengo) (?:en|apuntado en) (?:la |mi )?|(?:lee(?:me)?|dime|ensename|mira) (?:la |mi )?|(?:la |mi ))(?:lista de (?:la )?compra|lista de (?:las )?tareas|lista)(?: pendientes)?`, 'que (?:tengo|hay) que (?:comprar|hacer)'],
+    listRemove: [`(?:quita|borra|elimina|tacha)(?:me)? (?<item>.+?) (?:de|en) (?:la |mi )?(?:lista de la compra|lista de compra|compra|lista de (?:las )?tareas|tareas|lista)`],
+    listClear: [`(?:vacia|borra|limpia|elimina) (?:toda )?(?:la |mi )?(?:lista de (?:la )?compra|lista de (?:las )?tareas|lista)`],
+    noteAdd: [`(?:apunta|anota|recuerda|toma nota de|toma nota)(?:me)? que (?<text>.+)`, `(?:nueva )?nota:? (?<text>.+)`],
+    noteDelete: [`(?:borra|elimina) (?:todas )?(?:mis |las |la )?notas?(?: (?:de|sobre) (?<query>.+))?`],
+    noteSearch: [`(?:que (?:he )?(?:apunte|apuntado|anote|anotado)(?: (?:de|sobre) (?<query>.+))?|(?:lee(?:me)? )?(?:mis |las )?notas(?: (?:de|sobre) (?<query2>.+))?)`],
+    whereIs: [`donde (?:he dejado|he aparcado|deje|aparque|esta aparcado) (?:el |la |mi |mis |las |los )?(?<query>.+)`],
+    calculate: [`(?:cuanto (?:es|son)|calcula(?:me)?) (?<query>(?:el )?\\d.*)`],
+    convert: [`(?:cuant[oa]s? )(?<to>.+?) (?:son|hay en) (?<n>\\d+(?:[.,]\\d+)?) (?<from>.+)`, `(?:convierte|pasa) (?<n>\\d+(?:[.,]\\d+)?) (?<from>.+?) (?:a|en) (?<to>.+)`],
+    stopMusic: [`(?:para|quita|apaga|deten)(?: (?:la|el))? ${MUSIC}`],
+    playRadio: [`(?:pon(?:me)?|reproduce) (?:la )?(?:radio|emisora)(?: (?<name>.+))?`],
+    playMusic: [`(?:pon(?:me)?|reproduce) (?:(?:la )?(?:musica|canciones) de |algo de )(?<query>.+)`],
+    volumeSet: [`(?:pon )?(?:el )?volumen (?:al|a) (?<n>\\d+)(?: ?%| por ciento)?`],
+    volume: [`(?<dir>sube|baja)(?: (?:el )?volumen)`, `(?:habla )?(?<dir>mas alto|mas bajo)`],
+    birthdays: [`(?:que |hay )?(?:proximos )?cumpleanos(?: hay| tengo)?(?: (?<week>esta semana))?`, `quien cumple anos(?: (?<week>esta semana))?`],
+    birthdayOf: [`cuando (?:es el cumpleanos de|cumple anos) (?<name>.+)`],
   },
 
   examples: {
+    snooze: 'pospón 5 minutos', alarmRepeat: 'pon una alarma de lunes a viernes a las 7', weather: 'qué tiempo hará mañana', listAdd: 'añade leche a la lista de la compra',
+    listShow: 'qué hay en la lista de la compra', noteAdd: 'apunta que el coche está en la planta 2', noteSearch: 'qué apunté sobre el coche', calculate: 'cuánto es el 15 % de 80',
+    convert: 'cuántas millas son 10 kilómetros', playRadio: 'pon la radio jazz', playMusic: 'pon música de Serrat', birthdays: 'próximos cumpleaños',
     briefing: 'resumen del día', cancelReminders: 'cancela los avisos', listReminders: 'qué avisos tengo', timer: 'temporizador de 10 minutos',
     alarm: 'pon una alarma mañana a las 7', wake: 'despiértame a las 7 y media', remindIn: 'recuérdame sacar la basura en 2 horas',
     remindAt: 'recuérdame llamar a mamá mañana a las 6 de la tarde', createEvent: 'apunta dentista el viernes a las 10 y media', agenda: 'qué tengo mañana',
@@ -130,6 +168,8 @@ export default {
   },
   extraExamples: ['qué hora es'],
 
+  repeats: { daily: /todos los dias|cada dia|a diario/, workdays: /laborable|lunes a viernes|entre semana/, weekend: /fin(?:es)? de semana/ },
+  up: /sube|alto/,
   talk: {
     help: /^(?:ayuda|que puedes hacer|que sabes hacer|que te puedo (?:pedir|decir)|como funcionas)$/,
     time: /^(?:que hora es|la hora|que hora tenemos)$/,

@@ -3,10 +3,12 @@ import { messages } from './i18n.js';
 /** Gestures the speaker reports that can be assigned (it keeps the short action press for itself). */
 export const GESTURES = { action_hold: 'ACTION_HOLD', volume_up_hold: 'VOL_UP_HOLD', volume_down_hold: 'VOL_DOWN_HOLD' };
 
-export function createButtons({ buttons, confirmations, handle, say, audit, log = console }) {
+export function createButtons({ buttons, confirmations, handle, say, audit, silence, log = console }) {
   return async function press(type) {
     const gesture = GESTURES[type];
     if (!gesture) return;
+    // Holding any button stops a ringing alarm or the music, and does nothing else.
+    if (silence?.()) return;
     try {
       if (confirmations.current()) {
         const action = buttons.pending[gesture];

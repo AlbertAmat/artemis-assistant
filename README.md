@@ -16,7 +16,9 @@ One Docker container, **English, Spanish and Catalan**, no GPU and no AI model r
 
 </div>
 
-![Chat](docs/chat.png)
+![A tour of the web: asking in the chat, the live dashboard, confirming, integrations, voice and activity](docs/tour.gif)
+
+<sub>Demo data and simulated services.</sub>
 
 > **Project status: early.** The test suite passes and the container starts and understands commands in all three languages, but it has **not yet been tried with a real speaker** or against the real services. Expect rough edges, and please [report them](https://github.com/AlbertAmat/artemis-assistant/issues).
 
@@ -87,6 +89,22 @@ For AI mode, run Ollama wherever you like (`ollama pull qwen3:8b`, or `qwen3:4b`
 
 Then pick your language and voice in **Voice → Language and voice**.
 
+### With Claude
+
+Fixed commands answer first. Only a sentence they do not understand goes to Claude, which picks the action; the assistant runs it, with the same confirmations. Claude receives that sentence and the list of possible actions (including the names and descriptions of your custom APIs), **never the results** (mail, calendar, files). Choose how in **Mode**:
+
+**Claude API.** Put a key from the [Claude Console](https://platform.claude.com/) in **Integrations → Claude**. It is stored encrypted and billed per use to that account. This is the option to use if you share or host this for others.
+
+**Your own Claude Code (personal use).** It uses your plan's limits.
+
+1. Add the variable `INSTALL_CLAUDE=true` to the container and start it. It installs Claude Code into `/data`.
+2. Open the container console (in Unraid: click the icon → **Console**), run `claude`, type `/login`, open the link it shows and paste the code back.
+3. On the web, choose **Mode → Fixed commands, then your Claude Code**.
+
+- It runs without any tools. The image does not include Claude Code and the assistant never touches your login.
+- [Anthropic's terms](https://code.claude.com/docs/en/legal-and-compliance) ask developers of products to use API keys, so treat this as a personal setup.
+- The login is stored by Claude Code in `/data/claude-home`, **not encrypted** with your master key.
+
 ## What you can say
 
 Fixed commands work in all three languages; answers come in the one you selected. Politeness and filler words are ignored. Say "help", "ayuda" or "ajuda" to hear the commands for whatever you have set up.
@@ -111,6 +129,30 @@ Fixed commands work in all three languages; answers come in the one you selected
 - If several devices match, it asks which one; answer with just "the ceiling one".
 - You can chain orders: "turn on the light and refresh Plex".
 - It does not reason: an unexpected phrasing is not understood. Everything said is listed under **Activity**, which is where to look when adding commands.
+
+## Dashboard
+
+The first page of the web shows what the assistant is doing, live: running timers and alarms with their countdown, what is ringing or playing, anything waiting for confirmation, lists and notes, the weather, routines, queues and alerts from your services, and recent activity. From there you can stop an alarm, confirm or cancel, and remove items.
+
+![Dashboard](docs/dashboard.png)
+
+## Everyday assistant
+
+| What | Say (English; Spanish and Catalan work too) |
+|---|---|
+| Named timers | "set a 10 minute timer for the pizza", "how long is left for the pizza", "cancel the pizza timer" |
+| Alarms that ring until stopped | "wake me up at half past seven", "stop", "snooze 5 minutes" |
+| Repeating alarms and reminders | "set an alarm every weekday at 7", "remind me every monday to take the bins out" |
+| Weather | "what is the weather tomorrow", "will it rain on monday", "weather in London" |
+| Lists and notes | "add milk to the shopping list", "note that the car is on level 2", "where did I park the car" |
+| Sums and units | "what is 15% of 80", "how many miles are in 10 kilometers" |
+| Radio and music | "play radio BBC", "play music by Serrat" (needs Navidrome), "volume up", "stop the music" |
+| Birthdays | "upcoming birthdays", "when is Ana's birthday" (from Nextcloud contacts) |
+
+- **Location:** set it in **Integrations → Weather**, as a town or `latitude,longitude`.
+- **Routines:** in **Integrations → Routines**, give a phrase ("good night") and the orders it runs, separated by `;`. Add a time such as `07:00 weekdays` to have it run by itself.
+- **Alarms** ring every 10 seconds for about 2 minutes. Say "stop" or hold any button. Hearing you over the alarm has not been tried on real hardware.
+- **Radio and music** need a speaker with a media player, and have not been tried on one.
 
 ## Integrations
 
@@ -265,14 +307,14 @@ Holding volume also changes the volume. If you keep holding action, TECHO5 may s
 
 ## Security and privacy
 
-- Downloading, calling, deleting reminders and non-`GET` custom APIs need a confirmation that is single use and expires after 2 minutes. Sending email and `DELETE` requests can only be confirmed on your phone (needs ntfy and the Public URL).
+- Downloading, calling, deleting reminders, notes or list items, and non-`GET` custom APIs need a confirmation that is single use and expires after 2 minutes. Sending email and `DELETE` requests can only be confirmed on your phone (needs ntfy and the Public URL).
 - Home Assistant control never touches locks, alarms, doors or blinds. Plugs do switch without confirmation: check what is connected to them.
 - In AI mode, after reading third-party content (mail, news, files, service replies) the model cannot use any more tools in that request.
 - Settings, user, state and activity log are encrypted with AES-256-GCM. Without `master.key` nothing can be recovered; do not back it up together with the data. Anyone with both can decrypt it.
 - One user, a password of 12 characters or more, 12-hour sessions and a 15-minute lock after 5 failures.
 - **The web UI is plain HTTP.** Use it on a trusted LAN or behind HTTPS (for example `tailscale serve`). Never expose it to the internet.
 - Spoken replies travel over your LAN at random URLs that expire after 5 minutes.
-- What leaves your network: the voice model downloads from Hugging Face, and whatever services, feeds and APIs you configure.
+- What leaves your network: the voice model downloads from Hugging Face; the place you ask the weather for goes to [Open-Meteo](https://open-meteo.com); the name of a radio station you ask for goes to [Radio Browser](https://www.radio-browser.info), unless it is one of yours; and whatever services, feeds and APIs you configure.
 
 ## Development
 
@@ -304,7 +346,7 @@ Help is welcome on any of these:
 - [ ] Verify it on real speakers: Echo Dot 5 and other ESPHome satellites
 - [ ] Test every integration against real services
 - [ ] Verify phone calls through Asterisk and `chan_mobile`
-- [ ] Music playback on the speaker
+- [ ] Try alarms, radio and music on a real speaker
 - [ ] More languages
 - [ ] Proton Calendar and Wazuh
 - [ ] HTTPS out of the box

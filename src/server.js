@@ -11,6 +11,7 @@ import { LANGUAGES } from './voice/voices.js';
 import { createSettings } from './settings.js';
 import { Confirmations, safeEqual } from './confirm.js';
 import { createAgent } from './agent.js';
+import { installClaude } from './claude.js';
 import { jellyfinTools } from './tools/jellyfin.js';
 import { qbittorrentTools } from './tools/qbittorrent.js';
 import { nextcloudTools } from './tools/nextcloud.js';
@@ -23,7 +24,17 @@ import { genericTools } from './tools/generic.js';
 import { contactTools } from './tools/contacts.js';
 import { mailTools } from './tools/mail.js';
 import { systemTools } from './tools/system.js';
-import { reminderTools, newsTools, fileTools, briefingTool } from './tools/extras.js';
+import { newsTools, fileTools, briefingTool } from './tools/extras.js';
+import { reminderTools } from './tools/reminders.js';
+import { weatherTools } from './tools/weather.js';
+import { listTools } from './tools/lists.js';
+import { calculatorTools } from './tools/calculator.js';
+import { musicTools } from './tools/music.js';
+import { createAlarms } from './alarms.js';
+import { createDashboard } from './dashboard.js';
+import { dueRoutines, orders } from './routines.js';
+import { notify } from './notify.js';
+import { messages } from './i18n.js';
 import { createStore } from './store.js';
 import { SERVICES, serviceTools, serviceCards } from './services/index.js';
 import { createSatellite } from './voice/satellite.js';
@@ -35,14 +46,17 @@ const asset = (name, type) => [type, readFileSync(new URL(`./web/${name}`, impor
 const STATIC = {
   '/': asset('index.html', 'text/html; charset=utf-8'),
   '/app.js': asset('app.js', 'text/javascript; charset=utf-8'),
+  '/dashboard.js': asset('dashboard.js', 'text/javascript; charset=utf-8'),
 };
+
+const STOP = /^(?:para|parar|para ya|stop|calla|callate|silencio|basta|vale ya|apagala|atura|atura-ho|prou|silenci|shut up|be quiet|quiet)$/;
 
 export function createServer(settings, { fetchFn = fetch, stateFile, logFile, vault, setupCode, tickMs = 30000, bridge, engines } = {}) {
   const confirmations = new Confirmations();
   const store = createStore(stateFile, vault);
   const audit = createAudit(logFile, vault);
   const auth = createAuth(store, { setupCode });
-  let handle, config, satellite, tick;
+  let handle, config, satellite, tick, alarms, dashboard;
   const audio = createAudio(() => config.publicUrl);
   const echoKey = () => {
     if (!store.get('echoKey')) store.set('echoKey', randomBytes(32).toString('base64'));
@@ -52,16 +66,39 @@ export function createServer(settings, { fetchFn = fetch, stateFile, logFile, va
   function apply() {
     config = settings.config();
     engines?.update(config.speech);
-    const deps = { fetchFn, confirmations, store, dial: (number, line) => satellite.dial(number, line) };
+    const language = config.speech.language;
+    alarms = createAlarms({
+      store, timeZone: config.timezone, language,
+      ring: (text) => satellite.say(text, { alarm: true }),
+      tell: async (text, { speak = true } = {}) => {
+        audit.add({ source: 'alert', text });
+        await Promise.allSettled([speak && satellite.say(text), notify(config, messages(language).title, text, fetchFn)]);
+      },
+    });
+    const player = {
+      play: (urls, title) => satellite.player.play(urls, title),
+      stop: () => satellite.player.stop(),
+      volume: (change) => satellite.player.volume(change),
+    };
+    const deps = { fetchFn, confirmations, store, alarms, player, dial: (number, line) => satellite.dial(number, line) };
     const qbit = qbittorrentTools(config, deps);
     const tools = [jellyfinTools, nextcloudTools, contactTools, vaultisseTools, mailTools, systemTools, reminderTools, newsTools, fileTools,
-      plexTools, arrTools, uptimeKumaTools, homeAssistantTools, genericTools]
+      plexTools, arrTools, uptimeKumaTools, homeAssistantTools, genericTools, weatherTools, listTools, calculatorTools, musicTools]
       .flatMap((f) => f(config, deps)).concat(qbit);
     tools.push(...serviceTools(config, deps));
     tools.push(...briefingTool(tools));
     confirmations.pending = null; // never run something requested under the previous settings
-    confirmations.language = config.speech.language;
-    handle = createAgent({ config, tools, confirmations, fetchFn, audit });
+    confirmations.language = language;
+    /** Stops whatever is sounding. */
+    const silence = () => {
+      if (alarms.stop()) return true;
+      if (!satellite?.status.playing) return false;
+      satellite.player.stop();
+      return true;
+    };
+    const interrupt = (text) => (STOP.test(text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[.!¡]/g, '').trim()) && silence()
+      ? messages(language).ok : null);
+    handle = createAgent({ config, tools, confirmations, fetchFn, audit, interrupt });
     satellite?.stop();
     let press;
     satellite = createSatellite(config.voice, config.voice.echo ? echoKey() : '', {
@@ -73,8 +110,9 @@ export function createServer(settings, { fetchFn = fetch, stateFile, logFile, va
       error: (err) => audit.add({ source: 'voice', text: '(audio)', error: err.message }),
     }, bridge && { start: bridge });
     satellite.wanted = config.voice.wakeWord;
-    press = createButtons({ buttons: config.buttons, confirmations, handle, say: satellite.say, audit });
-    tick = createJobs({ config, store, qbit: qbit.completed, say: satellite.say, audit, fetchFn });
+    press = createButtons({ buttons: config.buttons, confirmations, handle, say: satellite.say, audit, silence });
+    tick = createJobs({ config, store, qbit: qbit.completed, say: satellite.say, audit, fetchFn, alarms });
+    dashboard = createDashboard({ config, tools, store, confirmations, alarms, satellite, audit, connections: () => testConnections() });
   }
   apply();
 
@@ -153,6 +191,16 @@ export function createServer(settings, { fetchFn = fetch, stateFile, logFile, va
       if (route === 'GET /api/services') return send(200, serviceCards());
       if (route === 'GET /api/voices') return send(200, LANGUAGES);
       if (route === 'GET /api/echo') return send(200, satellite.status);
+      if (route === 'GET /api/dashboard') return send(200, dashboard.state());
+      if (route === 'POST /api/dashboard/action') {
+        let input;
+        try {
+          input = JSON.parse(raw);
+          await dashboard.act(input);
+        } catch (err) { return send(400, { error: err.message }); }
+        audit.add({ source: 'web', text: `dashboard: ${String(input.type).slice(0, 20)} ${String(input.list ?? '').slice(0, 20)}`.trim() });
+        return send(200, { ok: true });
+      }
       if (route === 'POST /api/echo/sip') {
         try { satellite.sip(config.sip); }
         catch (err) { return send(400, { error: err.message }); }
@@ -191,7 +239,22 @@ export function createServer(settings, { fetchFn = fetch, stateFile, logFile, va
     }
   });
   const timer = setInterval(() => tick(), tickMs);
-  server.on('close', () => { clearInterval(timer); satellite.stop(); });
+  // Alarms and routines need to be on time, so they are checked every second.
+  const second = setInterval(async () => {
+    try {
+      await alarms.tick();
+      const minute = new Date().toISOString().slice(0, 16);
+      for (const routine of dueRoutines(config.routines, new Date(), config.timezone)) {
+        const id = `${minute} ${routine.phrase} ${routine.orders}`;
+        if (store.get('routineRuns', []).includes(id)) continue;
+        store.set('routineRuns', [...store.get('routineRuns', []), id].slice(-10));
+        const answers = [];
+        for (const order of orders(routine)) answers.push(await handle(order, { source: 'routine' }));
+        await satellite.say(answers.join(' '));
+      }
+    } catch (err) { console.error(`clock: ${err.message}`); }
+  }, 1000);
+  server.on('close', () => { clearInterval(timer); clearInterval(second); satellite.stop(); });
   return server;
 }
 
@@ -207,6 +270,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const options = { vault, setupCode, stateFile: join(dir, 'state.enc'), logFile: join(dir, 'log.enc') };
   if (createStore(options.stateFile, vault).get('user') === undefined) console.log(`First access code: ${setupCode}`);
   if (env.EMBEDDED_VOICE === 'true') options.engines = startEngines(env);
+  installClaude(env);
   const port = Number(env.PORT) || 8787;
   createServer(settings, options).listen(port, () => console.log(`Assistant on :${port}`));
 }
